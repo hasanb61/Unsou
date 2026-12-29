@@ -202,11 +202,11 @@ local function setStatus(message)
     currentStatus = message
 
     if statusLabel then
-        statusLabel.Text = "STATUS: " .. currentStatus
+        statusLabel.Text = currentStatus
     end
 
     if otherWorldStatusLabel then
-        otherWorldStatusLabel.Text = "STATUS: " .. currentStatus
+        otherWorldStatusLabel.Text = currentStatus
     end
 end
 
@@ -698,936 +698,783 @@ local function getBossForLevel(level)
 end
 
 --==================================================
--- GUI RENKLERI
+--==================================================
+-- MODERN GUI (v2.0)
+--==================================================
 --==================================================
 
-local OFF_COLOR = Color3.fromRGB(27, 27, 38)
-local OFF_TEXT = Color3.fromRGB(196, 194, 211)
-local ON_COLOR = Color3.fromRGB(91, 48, 137)
-local ON_TEXT = Color3.fromRGB(255, 255, 255)
-local HOVER_COLOR = Color3.fromRGB(40, 37, 58)
-local CARD_COLOR = Color3.fromRGB(21, 21, 29)
+do
+
+local Theme = {
+    bg = Color3.fromRGB(12, 13, 21),
+    sidebar = Color3.fromRGB(17, 18, 29),
+    card = Color3.fromRGB(23, 25, 39),
+    cardOn = Color3.fromRGB(39, 31, 74),
+    border = Color3.fromRGB(50, 53, 80),
+    accent = Color3.fromRGB(139, 92, 246),
+    accent2 = Color3.fromRGB(34, 211, 238),
+    text = Color3.fromRGB(243, 244, 250),
+    muted = Color3.fromRGB(139, 144, 172),
+    green = Color3.fromRGB(52, 211, 153),
+    idle = Color3.fromRGB(107, 112, 138),
+    off = Color3.fromRGB(54, 57, 84)
+}
+
+local WINDOW_W, WINDOW_H = 540, 350
 
 --==================================================
--- GUI
+-- YARDIMCI FONKSIYONLAR
 --==================================================
 
-local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "BossFarmUltimateGui"
-screenGui.ResetOnSpawn = false
-screenGui.Parent = player.PlayerGui
+local function create(className, props)
+    local obj = Instance.new(className)
 
-local FULL_SIZE = UDim2.new(0, 740, 0, 420)
-local MINI_SIZE = UDim2.new(0, 240, 0, 46)
-local minimized = false
+    for key, value in pairs(props) do
+        if key ~= "Parent" then
+            obj[key] = value
+        end
+    end
 
-local frame = Instance.new("Frame")
-frame.Size = FULL_SIZE
-frame.Position = UDim2.new(0.5, -370, 0.08, 0)
-frame.BackgroundColor3 = Color3.fromRGB(17, 17, 24)
-frame.BorderSizePixel = 0
-frame.Active = true
-frame.Draggable = true
-frame.Parent = screenGui
+    obj.Parent = props.Parent
+    return obj
+end
 
-local frameGradient = Instance.new("UIGradient")
-frameGradient.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, Color3.fromRGB(24, 22, 34)),
-    ColorSequenceKeypoint.new(1, Color3.fromRGB(14, 15, 21))
+local function corner(parent, radius)
+    return create("UICorner", {CornerRadius = UDim.new(0, radius or 10), Parent = parent})
+end
+
+local function stroke(parent, color, transparency, thickness)
+    return create("UIStroke", {
+        Color = color or Theme.border,
+        Transparency = transparency or 0,
+        Thickness = thickness or 1,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        Parent = parent
+    })
+end
+
+local function accentGradient(parent, rotation)
+    return create("UIGradient", {
+        Color = ColorSequence.new(Theme.accent, Theme.accent2),
+        Rotation = rotation or 0,
+        Parent = parent
+    })
+end
+
+local function box(parent, props)
+    local base = {
+        BackgroundColor3 = Theme.card,
+        BorderSizePixel = 0,
+        Parent = parent
+    }
+
+    for key, value in pairs(props) do
+        base[key] = value
+    end
+
+    return create("Frame", base)
+end
+
+local function label(parent, props)
+    local base = {
+        BackgroundTransparency = 1,
+        TextColor3 = Theme.text,
+        TextSize = 12,
+        Font = Enum.Font.GothamMedium,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        Parent = parent
+    }
+
+    for key, value in pairs(props) do
+        base[key] = value
+    end
+
+    return create("TextLabel", base)
+end
+
+local function button(parent, props)
+    local base = {
+        BackgroundColor3 = Theme.card,
+        BorderSizePixel = 0,
+        AutoButtonColor = false,
+        TextColor3 = Theme.text,
+        TextSize = 11,
+        Font = Enum.Font.GothamBold,
+        Text = "",
+        Parent = parent
+    }
+
+    for key, value in pairs(props) do
+        base[key] = value
+    end
+
+    return create("TextButton", base)
+end
+
+-- Hover + basma animasyonu
+local function animateButton(target, getColor)
+    local scale = create("UIScale", {Parent = target})
+
+    target.MouseEnter:Connect(function()
+        tween(target, {BackgroundColor3 = getColor():Lerp(Theme.accent, 0.16)}, 0.12)
+    end)
+
+    target.MouseLeave:Connect(function()
+        tween(target, {BackgroundColor3 = getColor()}, 0.15)
+        tween(scale, {Scale = 1}, 0.12)
+    end)
+
+    target.MouseButton1Down:Connect(function()
+        tween(scale, {Scale = 0.96}, 0.08)
+    end)
+
+    target.MouseButton1Up:Connect(function()
+        tween(scale, {Scale = 1}, 0.12)
+    end)
+end
+
+local function scrollList(parent, props)
+    local base = {
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 3,
+        ScrollBarImageColor3 = Theme.accent,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+        Parent = parent
+    }
+
+    for key, value in pairs(props) do
+        base[key] = value
+    end
+
+    local scroll = create("ScrollingFrame", base)
+
+    create("UIPadding", {
+        PaddingTop = UDim.new(0, 1),
+        PaddingBottom = UDim.new(0, 1),
+        PaddingLeft = UDim.new(0, 1),
+        PaddingRight = UDim.new(0, 5),
+        Parent = scroll
+    })
+
+    return scroll
+end
+
+-- Acma/kapama anahtarli kart
+local function toggleCard(parent, titleText, subText, props)
+    local card = button(parent, props or {})
+    corner(card, 10)
+    local cardStroke = stroke(card, Theme.border, 0.3)
+
+    label(card, {
+        Text = titleText,
+        TextSize = 11,
+        Font = Enum.Font.GothamBold,
+        Position = UDim2.new(0, 11, 0.5, -15),
+        Size = UDim2.new(1, -54, 0, 15)
+    })
+
+    local subLabel = label(card, {
+        Text = subText,
+        TextSize = 10,
+        TextColor3 = Theme.muted,
+        Position = UDim2.new(0, 11, 0.5, 1),
+        Size = UDim2.new(1, -54, 0, 13)
+    })
+
+    local track = box(card, {
+        Size = UDim2.new(0, 32, 0, 18),
+        Position = UDim2.new(1, -40, 0.5, -9),
+        BackgroundColor3 = Theme.off
+    })
+    corner(track, 9)
+
+    local knob = box(track, {
+        Size = UDim2.new(0, 14, 0, 14),
+        Position = UDim2.new(0, 2, 0, 2),
+        BackgroundColor3 = Theme.text
+    })
+    corner(knob, 7)
+
+    local isOn = false
+
+    local function currentColor()
+        return isOn and Theme.cardOn or Theme.card
+    end
+
+    animateButton(card, currentColor)
+
+    local function set(value)
+        isOn = value
+        tween(card, {BackgroundColor3 = currentColor()}, 0.2)
+        tween(cardStroke, {
+            Color = isOn and Theme.accent or Theme.border,
+            Transparency = isOn and 0 or 0.3
+        }, 0.2)
+        tween(track, {BackgroundColor3 = isOn and Theme.accent or Theme.off}, 0.2)
+        tween(knob, {Position = UDim2.new(0, isOn and 16 or 2, 0, 2)}, 0.2)
+    end
+
+    return {button = card, set = set, subtitle = subLabel}
+end
+
+local statusDots = {}
+
+local function statusDot(parent, position)
+    local dot = box(parent, {
+        Size = UDim2.new(0, 8, 0, 8),
+        Position = position,
+        BackgroundColor3 = Theme.idle
+    })
+    corner(dot, 4)
+
+    TweenService:Create(
+        dot,
+        TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+        {BackgroundTransparency = 0.6}
+    ):Play()
+
+    table.insert(statusDots, dot)
+    return dot
+end
+
+local function statusBar(parent)
+    local bar = box(parent, {
+        Size = UDim2.new(1, 0, 0, 30),
+        Position = UDim2.new(0, 0, 1, -30)
+    })
+    corner(bar, 9)
+    stroke(bar, Theme.border, 0.4)
+    statusDot(bar, UDim2.new(0, 11, 0.5, -4))
+
+    return label(bar, {
+        Text = currentStatus,
+        TextSize = 10,
+        Position = UDim2.new(0, 27, 0, 0),
+        Size = UDim2.new(1, -36, 1, 0)
+    })
+end
+
+-- Fare ve dokunma ile surukleme
+local function makeDraggable(handle, target)
+    local dragging = false
+    local dragInput, dragStart, startPosition
+
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+
+            dragging = true
+            dragStart = input.Position
+            startPosition = target.Position
+
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                end
+            end)
+        end
+    end)
+
+    handle.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch then
+            dragInput = input
+        end
+    end)
+
+    UIS.InputChanged:Connect(function(input)
+        if dragging and input == dragInput then
+            local delta = input.Position - dragStart
+
+            target.Position = UDim2.new(
+                startPosition.X.Scale,
+                startPosition.X.Offset + delta.X,
+                startPosition.Y.Scale,
+                startPosition.Y.Offset + delta.Y
+            )
+        end
+    end)
+end
+
+--==================================================
+-- ANA PENCERE
+--==================================================
+
+local screenGui = create("ScreenGui", {
+    Name = "BossFarmUltimateGui",
+    ResetOnSpawn = false,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    DisplayOrder = 20,
+    Parent = player.PlayerGui
 })
-frameGradient.Rotation = 35
-frameGradient.Parent = frame
 
-local frameCorner = Instance.new("UICorner")
-frameCorner.CornerRadius = UDim.new(0, 16)
-frameCorner.Parent = frame
-
-local frameStroke = Instance.new("UIStroke")
-frameStroke.Color = Color3.fromRGB(107, 73, 150)
-frameStroke.Thickness = 1.5
-frameStroke.Transparency = 0.25
-frameStroke.Parent = frame
-
--- Ust kenarda ince mor vurgu cizgisi
-local topAccent = Instance.new("Frame")
-topAccent.Name = "TopAccent"
-topAccent.Size = UDim2.new(1, -28, 0, 3)
-topAccent.Position = UDim2.new(0, 14, 0, 0)
-topAccent.BackgroundColor3 = Color3.fromRGB(160, 100, 255)
-topAccent.BorderSizePixel = 0
-topAccent.ZIndex = 20
-topAccent.Parent = frame
-
-local topAccentCorner = Instance.new("UICorner")
-topAccentCorner.CornerRadius = UDim.new(1, 0)
-topAccentCorner.Parent = topAccent
-
-local topAccentGradient = Instance.new("UIGradient")
-topAccentGradient.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, Color3.fromRGB(91, 70, 190)),
-    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(196, 126, 255)),
-    ColorSequenceKeypoint.new(1, Color3.fromRGB(91, 70, 190))
+-- Pencere solda acilir: otomatik tiklama ekranin ortasina bastigi icin
+-- orta nokta bos kalmali.
+local window = box(screenGui, {
+    Name = "Window",
+    Size = UDim2.new(0, WINDOW_W, 0, WINDOW_H),
+    Position = UDim2.new(0, 12, 0.5, 0),
+    AnchorPoint = Vector2.new(0, 0.5),
+    BackgroundColor3 = Theme.bg,
+    Active = true
 })
-topAccentGradient.Parent = topAccent
+corner(window, 18)
 
--- Surum etiketi: ana panelin sag alt kosesi
-local versionBadge = Instance.new("Frame")
-versionBadge.Name = "VersionBadge"
-versionBadge.Size = UDim2.new(0, 58, 0, 22)
-versionBadge.Position = UDim2.new(1, -70, 1, -30)
-versionBadge.BackgroundColor3 = Color3.fromRGB(47, 34, 68)
-versionBadge.BackgroundTransparency = 0.08
-versionBadge.BorderSizePixel = 0
-versionBadge.ZIndex = 50
-versionBadge.Parent = frame
+local windowScale = create("UIScale", {Parent = window})
 
-local versionBadgeCorner = Instance.new("UICorner")
-versionBadgeCorner.CornerRadius = UDim.new(0, 7)
-versionBadgeCorner.Parent = versionBadge
+local function getFitScale()
+    local camera = workspace.CurrentCamera
 
-local versionBadgeStroke = Instance.new("UIStroke")
-versionBadgeStroke.Color = Color3.fromRGB(151, 103, 211)
-versionBadgeStroke.Transparency = 0.25
-versionBadgeStroke.Thickness = 1
-versionBadgeStroke.Parent = versionBadge
+    if not camera then
+        return 1
+    end
 
-local versionLabel = Instance.new("TextLabel")
-versionLabel.Name = "VersionText"
-versionLabel.Size = UDim2.new(1, 0, 1, 0)
-versionLabel.BackgroundTransparency = 1
-versionLabel.Text = "v1.1"
-versionLabel.TextColor3 = Color3.fromRGB(218, 190, 255)
-versionLabel.TextSize = 10
-versionLabel.Font = Enum.Font.GothamBold
-versionLabel.TextXAlignment = Enum.TextXAlignment.Center
-versionLabel.ZIndex = 51
-versionLabel.Parent = versionBadge
+    local viewport = camera.ViewportSize
+    local fitWidth = (viewport.X / 2 - 24) / WINDOW_W
+    local fitHeight = (viewport.Y - 40) / WINDOW_H
 
--- Kucultulmus durumda gorunen etiket
-local miniLabel = Instance.new("TextLabel")
-miniLabel.Name = "MiniLabel"
-miniLabel.Size = UDim2.new(1, -60, 1, 0)
-miniLabel.Position = UDim2.new(0, 18, 0, 0)
-miniLabel.BackgroundTransparency = 1
-miniLabel.Text = "ELITE HUB  •  IDLE"
-miniLabel.TextColor3 = Color3.fromRGB(235, 225, 255)
-miniLabel.TextSize = 12
-miniLabel.Font = Enum.Font.GothamBold
-miniLabel.TextXAlignment = Enum.TextXAlignment.Left
-miniLabel.Visible = false
-miniLabel.ZIndex = 55
-miniLabel.Parent = frame
+    return math.clamp(math.min(fitWidth, fitHeight), 0.45, 1)
+end
 
-local minimizeButton = Instance.new("TextButton")
-minimizeButton.Name = "MinimizeButton"
-minimizeButton.Size = UDim2.new(0, 30, 0, 24)
-minimizeButton.Position = UDim2.new(1, -42, 0, 11)
-minimizeButton.BackgroundColor3 = Color3.fromRGB(36, 33, 50)
-minimizeButton.Text = "-"
-minimizeButton.TextColor3 = Color3.fromRGB(220, 210, 240)
-minimizeButton.TextSize = 16
-minimizeButton.Font = Enum.Font.GothamBold
-minimizeButton.AutoButtonColor = false
-minimizeButton.BorderSizePixel = 0
-minimizeButton.ZIndex = 60
-minimizeButton.Parent = frame
+-- Donen neon kenarlik
+local windowStroke = stroke(window, Color3.new(1, 1, 1), 0.1, 1.5)
 
-local minimizeCorner = Instance.new("UICorner")
-minimizeCorner.CornerRadius = UDim.new(0, 8)
-minimizeCorner.Parent = minimizeButton
+local borderGradient = create("UIGradient", {
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Theme.accent),
+        ColorSequenceKeypoint.new(0.35, Theme.border),
+        ColorSequenceKeypoint.new(0.65, Theme.border),
+        ColorSequenceKeypoint.new(1, Theme.accent2)
+    }),
+    Parent = windowStroke
+})
 
-minimizeButton.MouseEnter:Connect(function()
-    tween(minimizeButton, {BackgroundColor3 = ON_COLOR}, 0.12)
+TweenService:Create(
+    borderGradient,
+    TweenInfo.new(6, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1),
+    {Rotation = 360}
+):Play()
+
+--==================================================
+-- UST BAR
+--==================================================
+
+local topBar = create("Frame", {
+    Size = UDim2.new(1, 0, 0, 46),
+    BackgroundTransparency = 1,
+    Active = true,
+    Parent = window
+})
+
+local logo = box(topBar, {
+    Size = UDim2.new(0, 28, 0, 28),
+    Position = UDim2.new(0, 12, 0, 10),
+    BackgroundColor3 = Color3.new(1, 1, 1)
+})
+corner(logo, 9)
+accentGradient(logo, 45)
+
+label(logo, {
+    Text = "E",
+    TextSize = 16,
+    Font = Enum.Font.GothamBlack,
+    TextXAlignment = Enum.TextXAlignment.Center,
+    Size = UDim2.new(1, 0, 1, 0)
+})
+
+label(topBar, {
+    Text = "ELITE HUB",
+    TextSize = 14,
+    Font = Enum.Font.GothamBlack,
+    Position = UDim2.new(0, 49, 0, 9),
+    Size = UDim2.new(0, 120, 0, 17)
+})
+
+label(topBar, {
+    Text = "Boss Farm  •  v2.0",
+    TextSize = 10,
+    TextColor3 = Theme.muted,
+    Position = UDim2.new(0, 49, 0, 26),
+    Size = UDim2.new(0, 140, 0, 12)
+})
+
+local levelPill = label(topBar, {
+    Text = "LV 0",
+    TextSize = 11,
+    Font = Enum.Font.GothamBold,
+    TextColor3 = Theme.accent2,
+    TextXAlignment = Enum.TextXAlignment.Center,
+    BackgroundTransparency = 0,
+    BackgroundColor3 = Theme.card,
+    BorderSizePixel = 0,
+    Position = UDim2.new(1, -138, 0, 11),
+    Size = UDim2.new(0, 90, 0, 26)
+})
+corner(levelPill, 13)
+stroke(levelPill, Theme.border, 0.3)
+
+local minimizeButton = button(topBar, {
+    Text = "—",
+    Size = UDim2.new(0, 28, 0, 26),
+    Position = UDim2.new(1, -40, 0, 11)
+})
+corner(minimizeButton, 9)
+animateButton(minimizeButton, function()
+    return Theme.card
 end)
 
-minimizeButton.MouseLeave:Connect(function()
-    tween(minimizeButton, {BackgroundColor3 = Color3.fromRGB(36, 33, 50)}, 0.12)
-end)
-
-local function styleContentPanel(panel)
-    panel.BackgroundColor3 = CARD_COLOR
-    panel.BackgroundTransparency = 0.12
-
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 13)
-    corner.Parent = panel
-
-    local stroke = Instance.new("UIStroke")
-    stroke.Color = Color3.fromRGB(54, 48, 68)
-    stroke.Transparency = 0.35
-    stroke.Thickness = 1
-    stroke.Parent = panel
-
-    local pad = Instance.new("UIPadding")
-    pad.PaddingTop = UDim.new(0, 12)
-    pad.PaddingBottom = UDim.new(0, 12)
-    pad.PaddingLeft = UDim.new(0, 12)
-    pad.PaddingRight = UDim.new(0, 12)
-    pad.Parent = panel
-end
-
-local function styleCard(card, radius)
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, radius or 10)
-    corner.Parent = card
-
-    local stroke = Instance.new("UIStroke")
-    stroke.Color = Color3.fromRGB(54, 48, 68)
-    stroke.Transparency = 0.4
-    stroke.Thickness = 1
-    stroke.Parent = card
-end
-
--- ON/OFF butonlari icin hover efekti
-local function addHover(button)
-    button.AutoButtonColor = false
-
-    button.MouseEnter:Connect(function()
-        if not string.find(button.Text, "%[ON%]") then
-            tween(button, {BackgroundColor3 = HOVER_COLOR}, 0.12)
-        end
-    end)
-
-    button.MouseLeave:Connect(function()
-        if not string.find(button.Text, "%[ON%]") then
-            tween(button, {BackgroundColor3 = OFF_COLOR}, 0.12)
-        end
-    end)
-end
+makeDraggable(topBar, window)
 
 --==================================================
--- SOL MENU (BASLIK + SAYFA BUTONLARI + DURUM KARTI)
+-- SOL MENU
 --==================================================
 
-local sidebar = Instance.new("Frame")
-sidebar.Size = UDim2.new(0, 150, 1, -20)
-sidebar.Position = UDim2.new(0, 10, 0, 10)
-sidebar.BackgroundColor3 = Color3.fromRGB(13, 13, 19)
-sidebar.BorderSizePixel = 0
-sidebar.Parent = frame
-
-local sidebarCorner = Instance.new("UICorner")
-sidebarCorner.CornerRadius = UDim.new(0, 13)
-sidebarCorner.Parent = sidebar
-
-local sidebarStroke = Instance.new("UIStroke")
-sidebarStroke.Color = Color3.fromRGB(54, 48, 68)
-sidebarStroke.Transparency = 0.35
-sidebarStroke.Parent = sidebar
-
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -24, 0, 24)
-title.Position = UDim2.new(0, 14, 0, 14)
-title.BackgroundTransparency = 1
-title.Text = "ELITE HUB"
-title.TextColor3 = Color3.new(1, 1, 1)
-title.TextSize = 16
-title.Font = Enum.Font.GothamBold
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Parent = sidebar
-
-local subtitle = Instance.new("TextLabel")
-subtitle.Size = UDim2.new(1, -24, 0, 14)
-subtitle.Position = UDim2.new(0, 14, 0, 38)
-subtitle.BackgroundTransparency = 1
-subtitle.Text = "BOSS FARM"
-subtitle.TextColor3 = Color3.fromRGB(167, 153, 190)
-subtitle.TextSize = 9
-subtitle.Font = Enum.Font.GothamMedium
-subtitle.TextXAlignment = Enum.TextXAlignment.Left
-subtitle.Parent = sidebar
-
-local titleAccent = Instance.new("Frame")
-titleAccent.Size = UDim2.new(1, -28, 0, 2)
-titleAccent.Position = UDim2.new(0, 14, 0, 60)
-titleAccent.BorderSizePixel = 0
-titleAccent.BackgroundColor3 = Color3.new(1, 1, 1)
-titleAccent.Parent = sidebar
-
-local accentGradient = Instance.new("UIGradient")
-accentGradient.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, Color3.fromRGB(92, 55, 150)),
-    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(186, 115, 255)),
-    ColorSequenceKeypoint.new(1, Color3.fromRGB(92, 55, 150))
+local sidebar = box(window, {
+    Size = UDim2.new(0, 126, 1, -54),
+    Position = UDim2.new(0, 8, 0, 46),
+    BackgroundColor3 = Theme.sidebar
 })
-accentGradient.Parent = titleAccent
+corner(sidebar, 12)
 
-local pageButtons = {}
-local pageButtonStrokes = {}
-local pageBars = {}
-local currentPage = "farm"
-local setActivePage
+-- Secili sekmenin arkasinda kayan vurgu
+local indicator = box(sidebar, {
+    Size = UDim2.new(1, -12, 0, 34),
+    Position = UDim2.new(0, 6, 0, 6),
+    BackgroundColor3 = Color3.new(1, 1, 1),
+    BackgroundTransparency = 0.2
+})
+corner(indicator, 9)
+accentGradient(indicator, 0)
 
-local function makePageButton(pageName, text, order)
-    local b = Instance.new("TextButton")
-    b.Size = UDim2.new(1, -20, 0, 38)
-    b.Position = UDim2.new(0, 10, 0, 76 + (order - 1) * 46)
-    b.BackgroundColor3 = OFF_COLOR
-    b.Text = text
-    b.TextColor3 = OFF_TEXT
-    b.TextSize = 11
-    b.Font = Enum.Font.GothamBold
-    b.TextXAlignment = Enum.TextXAlignment.Left
-    b.AutoButtonColor = false
-    b.BorderSizePixel = 0
-    b.Parent = sidebar
+local content = create("Frame", {
+    Size = UDim2.new(1, -150, 1, -54),
+    Position = UDim2.new(0, 142, 0, 46),
+    BackgroundTransparency = 1,
+    Parent = window
+})
 
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, 9)
-    c.Parent = b
+local tabOrder = {
+    {name = "farm", text = "⚔️  Auto Farm"},
+    {name = "otherWorld", text = "🌌  Other World"},
+    {name = "settings", text = "📊  İstatistik"},
+    {name = "servers", text = "🌐  Sunucular"}
+}
 
-    local p = Instance.new("UIPadding")
-    p.PaddingLeft = UDim.new(0, 14)
-    p.Parent = b
+local tabButtons = {}
+local tabPositions = {}
+local pages = {}
 
-    local stroke = Instance.new("UIStroke")
-    stroke.Color = Color3.fromRGB(82, 68, 103)
-    stroke.Transparency = 0.45
-    stroke.Thickness = 1
-    stroke.Parent = b
+for index, tab in ipairs(tabOrder) do
+    local y = 6 + (index - 1) * 39
 
-    -- Aktif sayfa gostergesi (sol kenar cizgisi)
-    local bar = Instance.new("Frame")
-    bar.Name = "Bar"
-    bar.Size = UDim2.new(0, 3, 0, 18)
-    bar.Position = UDim2.new(0, -11, 0.5, -9)
-    bar.BackgroundColor3 = Color3.fromRGB(196, 126, 255)
-    bar.BorderSizePixel = 0
-    bar.Visible = false
-    bar.Parent = b
+    local tabButton = button(sidebar, {
+        Text = tab.text,
+        Size = UDim2.new(1, -12, 0, 34),
+        Position = UDim2.new(0, 6, 0, y),
+        BackgroundTransparency = 1,
+        TextColor3 = Theme.muted,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ZIndex = 2
+    })
 
-    local barCorner = Instance.new("UICorner")
-    barCorner.CornerRadius = UDim.new(1, 0)
-    barCorner.Parent = bar
+    create("UIPadding", {PaddingLeft = UDim.new(0, 9), Parent = tabButton})
 
-    b.MouseEnter:Connect(function()
-        if currentPage ~= pageName then
-            tween(b, {BackgroundColor3 = HOVER_COLOR}, 0.12)
-        end
-    end)
+    tabButtons[tab.name] = tabButton
+    tabPositions[tab.name] = y
 
-    b.MouseLeave:Connect(function()
-        if currentPage ~= pageName then
-            tween(b, {BackgroundColor3 = OFF_COLOR}, 0.12)
-        end
-    end)
-
-    pageButtons[pageName] = b
-    pageButtonStrokes[pageName] = stroke
-    pageBars[pageName] = bar
-
-    return b
+    pages[tab.name] = create("Frame", {
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundTransparency = 1,
+        Visible = false,
+        Parent = content
+    })
 end
-
-local farmPageButton = makePageButton("farm", "AUTO FARM", 1)
-local otherWorldPageButton = makePageButton("otherWorld", "OTHER WORLD", 2)
-local settingsPageButton = makePageButton("settings", "SETTINGS", 3)
-local serversPageButton = makePageButton("servers", "SUNUCULAR", 4)
 
 -- Sol alt durum karti
-local statusCard = Instance.new("Frame")
-statusCard.Size = UDim2.new(1, -20, 0, 62)
-statusCard.Position = UDim2.new(0, 10, 1, -72)
-statusCard.BackgroundColor3 = CARD_COLOR
-statusCard.BorderSizePixel = 0
-statusCard.Parent = sidebar
-styleCard(statusCard, 10)
+local sideStatus = box(sidebar, {
+    Size = UDim2.new(1, -12, 0, 78),
+    Position = UDim2.new(0, 6, 1, -84)
+})
+corner(sideStatus, 10)
+stroke(sideStatus, Theme.border, 0.4)
+statusDot(sideStatus, UDim2.new(0, 10, 0, 13))
 
-local sbDot = Instance.new("Frame")
-sbDot.Size = UDim2.new(0, 9, 0, 9)
-sbDot.Position = UDim2.new(0, 14, 0, 14)
-sbDot.BackgroundColor3 = Color3.fromRGB(120, 118, 135)
-sbDot.BorderSizePixel = 0
-sbDot.Parent = statusCard
+local sbStatus = label(sideStatus, {
+    Text = "IDLE",
+    TextSize = 11,
+    Font = Enum.Font.GothamBold,
+    Position = UDim2.new(0, 25, 0, 9),
+    Size = UDim2.new(1, -30, 0, 16)
+})
 
-local sbDotCorner = Instance.new("UICorner")
-sbDotCorner.CornerRadius = UDim.new(1, 0)
-sbDotCorner.Parent = sbDot
+local sbFarm = label(sideStatus, {
+    Text = "Farm kapalı",
+    TextSize = 9,
+    TextColor3 = Theme.muted,
+    Position = UDim2.new(0, 10, 0, 30),
+    Size = UDim2.new(1, -16, 0, 14)
+})
 
-local sbStatus = Instance.new("TextLabel")
-sbStatus.Size = UDim2.new(1, -40, 0, 16)
-sbStatus.Position = UDim2.new(0, 30, 0, 10)
-sbStatus.BackgroundTransparency = 1
-sbStatus.Text = "IDLE"
-sbStatus.TextColor3 = Color3.fromRGB(235, 235, 245)
-sbStatus.TextSize = 11
-sbStatus.Font = Enum.Font.GothamBold
-sbStatus.TextXAlignment = Enum.TextXAlignment.Left
-sbStatus.Parent = statusCard
-
-local sbLevel = Instance.new("TextLabel")
-sbLevel.Size = UDim2.new(1, -24, 0, 16)
-sbLevel.Position = UDim2.new(0, 14, 0, 34)
-sbLevel.BackgroundTransparency = 1
-sbLevel.Text = "LV 0"
-sbLevel.TextColor3 = Color3.fromRGB(167, 153, 190)
-sbLevel.TextSize = 10
-sbLevel.Font = Enum.Font.GothamMedium
-sbLevel.TextXAlignment = Enum.TextXAlignment.Left
-sbLevel.Parent = statusCard
+local sbTime = label(sideStatus, {
+    Text = "00:00:00",
+    TextSize = 16,
+    Font = Enum.Font.GothamBlack,
+    TextColor3 = Theme.accent2,
+    Position = UDim2.new(0, 10, 0, 49),
+    Size = UDim2.new(1, -16, 0, 20)
+})
 
 --==================================================
--- FARM SAYFASI
+-- AUTO FARM SAYFASI
 --==================================================
 
-local farmContainer = Instance.new("Frame")
-farmContainer.Size = UDim2.new(1, -180, 1, -20)
-farmContainer.Position = UDim2.new(0, 170, 0, 10)
-styleContentPanel(farmContainer)
-farmContainer.Parent = frame
+local bossOrder = {
+    "Susportal",
+    "Undyne",
+    "OffHead",
+    "Bob",
+    "Hyperdust",
+    "Outertale",
+    "FSEmerald"
+}
 
-local farmHeader = Instance.new("TextLabel")
-farmHeader.Size = UDim2.new(1, 0, 0, 22)
-farmHeader.BackgroundTransparency = 1
-farmHeader.Text = "BOSS FARM"
-farmHeader.TextColor3 = Color3.fromRGB(235, 235, 245)
-farmHeader.TextSize = 13
-farmHeader.Font = Enum.Font.GothamBold
-farmHeader.TextXAlignment = Enum.TextXAlignment.Left
-farmHeader.Parent = farmContainer
+local bossRequirements = {
+    Susportal = "LV 305+",
+    Undyne = "LV 1600+",
+    OffHead = "LV 3250+",
+    Bob = "LV 3985+",
+    Hyperdust = "LV 4900+",
+    Outertale = "LV 5500+",
+    FSEmerald = "Özel dövüş"
+}
+
+local bossToggles = {}
+
+local farmList = scrollList(pages.farm, {Size = UDim2.new(1, 0, 1, -36)})
+
+local autoLevelToggle = toggleCard(farmList, "⚡ AUTO LEVEL", "Levele göre bossu otomatik seçer", {
+    Size = UDim2.new(1, 0, 0, 44)
+})
+
+local autoBar = box(autoLevelToggle.button, {
+    Size = UDim2.new(0, 3, 1, -18),
+    Position = UDim2.new(0, 1, 0, 9),
+    BackgroundColor3 = Color3.new(1, 1, 1)
+})
+corner(autoBar, 2)
+accentGradient(autoBar, 90)
+
+local bossGrid = create("Frame", {
+    Size = UDim2.new(1, 0, 0, 194),
+    Position = UDim2.new(0, 0, 0, 50),
+    BackgroundTransparency = 1,
+    Parent = farmList
+})
+
+create("UIGridLayout", {
+    CellSize = UDim2.new(0.5, -4, 0, 44),
+    CellPadding = UDim2.new(0, 6, 0, 6),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+    Parent = bossGrid
+})
+
+for index, farmName in ipairs(bossOrder) do
+    bossToggles[farmName] = toggleCard(
+        bossGrid,
+        farmConfigs[farmName].displayName,
+        bossRequirements[farmName],
+        {LayoutOrder = index}
+    )
+end
+
+local npcTeleportButton = button(bossGrid, {
+    Text = "📍 XP NPC'ye Işınlan",
+    LayoutOrder = #bossOrder + 1
+})
+corner(npcTeleportButton, 10)
+stroke(npcTeleportButton, Theme.accent2, 0.45)
+animateButton(npcTeleportButton, function()
+    return Theme.card
+end)
+
+statusLabel = statusBar(pages.farm)
 
 --==================================================
 -- OTHER WORLD SAYFASI
 --==================================================
 
-local otherWorldContainer = Instance.new("Frame")
-otherWorldContainer.Size = UDim2.new(1, -180, 1, -20)
-otherWorldContainer.Position = UDim2.new(0, 170, 0, 10)
-styleContentPanel(otherWorldContainer)
-otherWorldContainer.Visible = false
-otherWorldContainer.Parent = frame
+local hero = box(pages.otherWorld, {Size = UDim2.new(1, 0, 0, 104)})
+corner(hero, 12)
+stroke(hero, Theme.border, 0.3)
 
-local otherWorldHeader = Instance.new("TextLabel")
-otherWorldHeader.Size = UDim2.new(1, 0, 0, 28)
-otherWorldHeader.BackgroundTransparency = 1
-otherWorldHeader.Text = "OTHER WORLD BOSSES"
-otherWorldHeader.TextColor3 = Color3.fromRGB(235, 235, 245)
-otherWorldHeader.TextSize = 13
-otherWorldHeader.Font = Enum.Font.GothamBold
-otherWorldHeader.TextXAlignment = Enum.TextXAlignment.Left
-otherWorldHeader.Parent = otherWorldContainer
+label(hero, {
+    Text = "🌌  OTHER WORLD",
+    TextSize = 15,
+    Font = Enum.Font.GothamBlack,
+    Position = UDim2.new(0, 14, 0, 12),
+    Size = UDim2.new(1, -28, 0, 20)
+})
 
-local otherWorldInfo = Instance.new("TextLabel")
-otherWorldInfo.Size = UDim2.new(1, 0, 0, 64)
-otherWorldInfo.Position = UDim2.new(0, 0, 0, 36)
-otherWorldInfo.BackgroundColor3 = Color3.fromRGB(21, 21, 27)
-otherWorldInfo.Text = "Enter the Other World first. Watercooler: -2007.04, 113.05, 169.73\nThe farm follows the active Watercooler slot."
-otherWorldInfo.TextColor3 = Color3.fromRGB(190, 190, 205)
-otherWorldInfo.TextSize = 11
-otherWorldInfo.Font = Enum.Font.Gotham
-otherWorldInfo.TextWrapped = true
-otherWorldInfo.Parent = otherWorldContainer
-styleCard(otherWorldInfo, 9)
+label(hero, {
+    Text = "Önce Other World'e gir. Farm, aktif Watercooler slotunu takip eder.\nKonum: -2007.04, 113.05, 169.73",
+    TextSize = 10,
+    TextColor3 = Theme.muted,
+    TextWrapped = true,
+    TextYAlignment = Enum.TextYAlignment.Top,
+    Position = UDim2.new(0, 14, 0, 40),
+    Size = UDim2.new(1, -28, 0, 56)
+})
 
-local otherWorldButton
+bossToggles.Watercooler = toggleCard(pages.otherWorld, "WATERCOOLER", "Uçarak yaklaşır, basılı saldırır", {
+    Size = UDim2.new(1, 0, 0, 52),
+    Position = UDim2.new(0, 0, 0, 114)
+})
 
-local bossButtons = {}
-
-otherWorldButton = Instance.new("TextButton")
-otherWorldButton.Size = UDim2.new(0, 220, 0, 48)
-otherWorldButton.Position = UDim2.new(0, 0, 0, 110)
-otherWorldButton.BackgroundColor3 = OFF_COLOR
-otherWorldButton.TextColor3 = OFF_TEXT
-otherWorldButton.Text = "WATERCOOLER [OFF]"
-otherWorldButton.TextSize = 12
-otherWorldButton.Font = Enum.Font.GothamBold
-otherWorldButton.BorderSizePixel = 0
-otherWorldButton.Active = true
-otherWorldButton.Selectable = true
-otherWorldButton.AutoButtonColor = false
-otherWorldButton.ZIndex = 3
-otherWorldButton.Parent = otherWorldContainer
-
-local otherWorldButtonCorner = Instance.new("UICorner")
-otherWorldButtonCorner.CornerRadius = UDim.new(0, 10)
-otherWorldButtonCorner.Parent = otherWorldButton
-
-local otherWorldButtonStroke = Instance.new("UIStroke")
-otherWorldButtonStroke.Color = Color3.fromRGB(91, 75, 119)
-otherWorldButtonStroke.Transparency = 0.2
-otherWorldButtonStroke.Thickness = 1
-otherWorldButtonStroke.Parent = otherWorldButton
-
-addHover(otherWorldButton)
-
-otherWorldStatusLabel = Instance.new("TextLabel")
-otherWorldStatusLabel.Size = UDim2.new(1, 0, 0, 48)
-otherWorldStatusLabel.Position = UDim2.new(0, 0, 0, 172)
-otherWorldStatusLabel.BackgroundColor3 = CARD_COLOR
-otherWorldStatusLabel.TextColor3 = Color3.fromRGB(220, 220, 230)
-otherWorldStatusLabel.Text = "STATUS: " .. currentStatus
-otherWorldStatusLabel.TextSize = 11
-otherWorldStatusLabel.Font = Enum.Font.GothamSemibold
-otherWorldStatusLabel.TextWrapped = true
-otherWorldStatusLabel.Parent = otherWorldContainer
-styleCard(otherWorldStatusLabel, 9)
-
-local bossOrder = {
-    "Undyne",
-    "Outertale",
-    "Hyperdust",
-    "Bob",
-    "OffHead",
-    "Susportal",
-    "FSEmerald"
-}
-
-local buttonPositions = {
-    Undyne = {0, 30},
-    Outertale = {180, 30},
-    Hyperdust = {360, 30},
-    Bob = {0, 82},
-    OffHead = {180, 82},
-    Susportal = {360, 82},
-    FSEmerald = {0, 134}
-}
+otherWorldStatusLabel = statusBar(pages.otherWorld)
 
 --==================================================
--- BUTON DURUMU
+-- ISTATISTIK SAYFASI
 --==================================================
-
-local function setButtonState(farmName, isOn)
-    local button = bossButtons[farmName]
-
-    if not button and farmName == "Watercooler" then
-        button = otherWorldButton
-    end
-
-    if not button then
-        return
-    end
-
-    local config = farmConfigs[farmName]
-
-    if isOn then
-        button.Text = config.displayName .. " [ON]"
-        button.TextColor3 = ON_TEXT
-        tween(button, {BackgroundColor3 = ON_COLOR}, 0.2)
-    else
-        button.Text = config.displayName .. " [OFF]"
-        button.TextColor3 = OFF_TEXT
-        tween(button, {BackgroundColor3 = OFF_COLOR}, 0.2)
-    end
-end
-
-local function resetBossButtons()
-    for _, farmName in ipairs(bossOrder) do
-        setButtonState(farmName, false)
-    end
-
-    setButtonState("Watercooler", false)
-end
-
-local setAutoLevelState
-
---==================================================
--- FARMI ACMA/KAPAMA
---==================================================
-
-local function activateFarm(farmName)
-    autoLevel = false
-    setAutoLevelState(false)
-
-    if activeFarm == farmName then
-        releaseHeldInputs()
-        pauseFarmTimer()
-        activeFarm = nil
-        farmStartTime = nil
-        farmNeedsTeleport = true
-        watercoolerNeedsReentry = false
-        setStatus("Farm stopped")
-
-        resetBossButtons()
-
-        return
-    end
-
-    if activeFarm and farmStartTime then
-        pauseFarmTimer()
-    end
-
-    releaseHeldInputs()
-    activeFarm = farmName
-    farmNeedsTeleport = true
-    resumeFarmTimer()
-    setStatus(farmConfigs[farmName].displayName .. " selected; waiting to teleport")
-
-    resetBossButtons()
-    setButtonState(farmName, true)
-end
-
-otherWorldButton.Activated:Connect(function()
-    local succeeded, err = pcall(function()
-        activateFarm("Watercooler")
-    end)
-
-    if not succeeded then
-        warn("Watercooler button failed: " .. tostring(err))
-        setStatus("Watercooler button error: " .. tostring(err))
-    end
-end)
-
---==================================================
--- BOSS BUTONLARI
---==================================================
-
-for _, farmName in ipairs(bossOrder) do
-    local config = farmConfigs[farmName]
-    local pos = buttonPositions[farmName]
-
-    local button = Instance.new("TextButton")
-    button.Size = UDim2.new(0, 165, 0, 42)
-    button.Position = UDim2.new(0, pos[1], 0, pos[2])
-    button.BackgroundColor3 = OFF_COLOR
-    button.TextColor3 = OFF_TEXT
-    button.Text = config.displayName .. " [OFF]"
-    button.TextSize = 10
-    button.Font = Enum.Font.GothamBold
-    button.BorderSizePixel = 0
-    button.Parent = farmContainer
-
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 10)
-    corner.Parent = button
-
-    local stroke = Instance.new("UIStroke")
-    stroke.Color = Color3.fromRGB(91, 75, 119)
-    stroke.Transparency = 0.2
-    stroke.Thickness = 1
-    stroke.Parent = button
-
-    addHover(button)
-
-    bossButtons[farmName] = button
-
-    button.MouseButton1Click:Connect(function()
-        activateFarm(farmName)
-    end)
-end
-
---==================================================
--- AUTO LEVEL BUTONU
---==================================================
-
-local autoLevelButton = Instance.new("TextButton")
-autoLevelButton.Size = UDim2.new(0, 165, 0, 42)
-autoLevelButton.Position = UDim2.new(0, 180, 0, 134)
-autoLevelButton.BackgroundColor3 = OFF_COLOR
-autoLevelButton.TextColor3 = OFF_TEXT
-autoLevelButton.Text = "AUTO LEVEL [OFF]"
-autoLevelButton.TextSize = 10
-autoLevelButton.Font = Enum.Font.GothamBold
-autoLevelButton.BorderSizePixel = 0
-autoLevelButton.Parent = farmContainer
-
-local autoLevelCorner = Instance.new("UICorner")
-autoLevelCorner.CornerRadius = UDim.new(0, 10)
-autoLevelCorner.Parent = autoLevelButton
-
-local autoLevelStroke = Instance.new("UIStroke")
-autoLevelStroke.Color = Color3.fromRGB(91, 75, 119)
-autoLevelStroke.Transparency = 0.2
-autoLevelStroke.Thickness = 1
-autoLevelStroke.Parent = autoLevelButton
-
-addHover(autoLevelButton)
-
-setAutoLevelState = function(on)
-    if on then
-        autoLevelButton.Text = "AUTO LEVEL [ON]"
-        autoLevelButton.TextColor3 = ON_TEXT
-        tween(autoLevelButton, {BackgroundColor3 = ON_COLOR}, 0.2)
-    else
-        autoLevelButton.Text = "AUTO LEVEL [OFF]"
-        autoLevelButton.TextColor3 = OFF_TEXT
-        tween(autoLevelButton, {BackgroundColor3 = OFF_COLOR}, 0.2)
-    end
-end
-
-autoLevelButton.MouseButton1Click:Connect(function()
-    if autoLevel then
-        autoLevel = false
-
-        releaseHeldInputs()
-        pauseFarmTimer()
-        activeFarm = nil
-        farmStartTime = nil
-        farmNeedsTeleport = true
-        setStatus("Auto Level stopped")
-
-        resetBossButtons()
-        setAutoLevelState(false)
-    else
-        autoLevel = true
-
-        setAutoLevelState(true)
-
-        local target = getBossForLevel(getLevel())
-
-        if target then
-            if activeFarm and farmStartTime then
-                pauseFarmTimer()
-            end
-
-            releaseHeldInputs()
-            activeFarm = target
-            farmNeedsTeleport = true
-            resumeFarmTimer()
-            setStatus(farmConfigs[target].displayName .. " selected; waiting to teleport")
-
-            resetBossButtons()
-            setButtonState(target, true)
-        else
-            setStatus("Below level 305; no target boss")
-        end
-    end
-end)
-
---==================================================
--- XP NPC ISINLANMA BUTONU
---==================================================
-
-local npcTeleportButton = Instance.new("TextButton")
-npcTeleportButton.Size = UDim2.new(0, 165, 0, 42)
-npcTeleportButton.Position = UDim2.new(0, 360, 0, 134)
-npcTeleportButton.BackgroundColor3 = OFF_COLOR
-npcTeleportButton.TextColor3 = OFF_TEXT
-npcTeleportButton.Text = "TELEPORT TO XP NPC"
-npcTeleportButton.TextSize = 10
-npcTeleportButton.Font = Enum.Font.GothamBold
-npcTeleportButton.BorderSizePixel = 0
-npcTeleportButton.Parent = farmContainer
-
-local npcTeleportCorner = Instance.new("UICorner")
-npcTeleportCorner.CornerRadius = UDim.new(0, 10)
-npcTeleportCorner.Parent = npcTeleportButton
-
-local npcTeleportStroke = Instance.new("UIStroke")
-npcTeleportStroke.Color = Color3.fromRGB(91, 75, 119)
-npcTeleportStroke.Transparency = 0.2
-npcTeleportStroke.Thickness = 1
-npcTeleportStroke.Parent = npcTeleportButton
-
-addHover(npcTeleportButton)
-
-npcTeleportButton.MouseButton1Click:Connect(function()
-    autoLevel = false
-
-    releaseHeldInputs()
-
-    if activeFarm then
-        pauseFarmTimer()
-    end
-
-    activeFarm = nil
-    farmStartTime = nil
-    farmNeedsTeleport = true
-    setStatus("Teleporting to the XP NPC")
-
-    resetBossButtons()
-    setAutoLevelState(false)
-
-    local succeeded, err = pcall(function()
-        local character = player.Character
-
-        if not character then
-            character = player.CharacterAdded:Wait()
-        end
-
-        local root = character:WaitForChild("HumanoidRootPart", 10)
-
-        if not root then
-            error("HumanoidRootPart was not found")
-        end
-
-        root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
-        root.CFrame = xpCapsuleNpcPosition
-    end)
-
-    if not succeeded then
-        warn("NPC teleport failed: " .. tostring(err))
-        setStatus("NPC teleport failed")
-        npcTeleportButton.Text = "TELEPORT ERROR"
-
-        task.wait(2)
-
-        npcTeleportButton.Text = "TELEPORT TO XP NPC"
-    else
-        setStatus("Arrived at the XP NPC")
-    end
-end)
-
---==================================================
--- FARM DURUM ETIKETLERI
---==================================================
-
-local farmInfo = Instance.new("TextLabel")
-farmInfo.Size = UDim2.new(1, 0, 0, 42)
-farmInfo.Position = UDim2.new(0, 0, 0, 192)
-farmInfo.BackgroundColor3 = Color3.fromRGB(21, 21, 27)
-farmInfo.TextColor3 = Color3.fromRGB(175, 175, 185)
-farmInfo.Text = "Farm inactive"
-farmInfo.TextSize = 10
-farmInfo.Font = Enum.Font.GothamSemibold
-farmInfo.TextWrapped = true
-farmInfo.Parent = farmContainer
-styleCard(farmInfo, 10)
-
-statusLabel = Instance.new("TextLabel")
-statusLabel.Size = UDim2.new(1, 0, 0, 42)
-statusLabel.Position = UDim2.new(0, 0, 0, 244)
-statusLabel.BackgroundColor3 = Color3.fromRGB(21, 21, 27)
-statusLabel.TextColor3 = Color3.fromRGB(220, 220, 230)
-statusLabel.Text = "STATUS: " .. currentStatus
-statusLabel.TextSize = 10
-statusLabel.Font = Enum.Font.GothamSemibold
-statusLabel.TextWrapped = true
-statusLabel.Parent = farmContainer
-styleCard(statusLabel, 10)
-
---==================================================
--- SETTINGS SAYFASI (ISTATISTIK KARTLARI)
---==================================================
-
-local settingsContainer = Instance.new("Frame")
-settingsContainer.Size = UDim2.new(1, -180, 1, -20)
-settingsContainer.Position = UDim2.new(0, 170, 0, 10)
-styleContentPanel(settingsContainer)
-settingsContainer.Visible = false
-settingsContainer.Parent = frame
 
 local statValueLabels = {}
 
-local function makeStatCard(index, titleText)
-    local card = Instance.new("Frame")
-    card.Size = UDim2.new(0, 125, 0, 70)
-    card.Position = UDim2.new(0, (index - 1) * 137, 0, 0)
-    card.BackgroundColor3 = Color3.fromRGB(21, 21, 27)
-    card.BorderSizePixel = 0
-    card.Parent = settingsContainer
-    styleCard(card, 11)
+local function statCard(key, titleText, x, y)
+    local card = box(pages.settings, {
+        Size = UDim2.new(0.5, -4, 0, 52),
+        Position = UDim2.new(x, x > 0 and 4 or 0, 0, y)
+    })
+    corner(card, 11)
+    stroke(card, Theme.border, 0.4)
 
-    local cardTitle = Instance.new("TextLabel")
-    cardTitle.Size = UDim2.new(1, -20, 0, 14)
-    cardTitle.Position = UDim2.new(0, 10, 0, 10)
-    cardTitle.BackgroundTransparency = 1
-    cardTitle.Text = titleText
-    cardTitle.TextColor3 = Color3.fromRGB(167, 153, 190)
-    cardTitle.TextSize = 10
-    cardTitle.Font = Enum.Font.GothamMedium
-    cardTitle.TextXAlignment = Enum.TextXAlignment.Left
-    cardTitle.Parent = card
+    label(card, {
+        Text = titleText,
+        TextSize = 9,
+        Font = Enum.Font.GothamBold,
+        TextColor3 = Theme.muted,
+        Position = UDim2.new(0, 11, 0, 8),
+        Size = UDim2.new(1, -20, 0, 12)
+    })
 
-    local cardValue = Instance.new("TextLabel")
-    cardValue.Size = UDim2.new(1, -20, 0, 28)
-    cardValue.Position = UDim2.new(0, 10, 0, 30)
-    cardValue.BackgroundTransparency = 1
-    cardValue.Text = "0"
-    cardValue.TextColor3 = Color3.fromRGB(255, 255, 255)
-    cardValue.TextScaled = true
-    cardValue.Font = Enum.Font.GothamBold
-    cardValue.TextXAlignment = Enum.TextXAlignment.Left
-    cardValue.Parent = card
+    local value = label(card, {
+        Text = "0",
+        TextScaled = true,
+        Font = Enum.Font.GothamBlack,
+        Position = UDim2.new(0, 11, 0, 23),
+        Size = UDim2.new(1, -20, 0, 22)
+    })
 
-    local sizeLimit = Instance.new("UITextSizeConstraint")
-    sizeLimit.MaxTextSize = 20
-    sizeLimit.MinTextSize = 9
-    sizeLimit.Parent = cardValue
+    create("UITextSizeConstraint", {MaxTextSize = 19, MinTextSize = 9, Parent = value})
 
-    statValueLabels[titleText] = cardValue
+    statValueLabels[key] = value
 end
 
-makeStatCard(1, "LEVEL")
-makeStatCard(2, "GOLD")
-makeStatCard(3, "BOSS KILLS")
-makeStatCard(4, "FARM TIME")
+statCard("level", "LEVEL", 0, 0)
+statCard("gold", "GOLD", 0.5, 0)
+statCard("kills", "BOSS KILL", 0, 60)
+statCard("time", "FARM SÜRESİ", 0.5, 60)
 
-local killsBox = Instance.new("TextLabel")
-killsBox.Size = UDim2.new(1, 0, 0, 200)
-killsBox.Position = UDim2.new(0, 0, 0, 84)
-killsBox.BackgroundColor3 = Color3.fromRGB(21, 21, 27)
-killsBox.TextColor3 = Color3.fromRGB(220, 220, 230)
-killsBox.TextSize = 12
-killsBox.Font = Enum.Font.GothamSemibold
-killsBox.TextXAlignment = Enum.TextXAlignment.Left
-killsBox.TextYAlignment = Enum.TextYAlignment.Top
-killsBox.TextWrapped = true
-killsBox.Text = ""
-killsBox.Parent = settingsContainer
-styleCard(killsBox, 11)
+local killList = scrollList(pages.settings, {
+    Size = UDim2.new(1, 0, 1, -120),
+    Position = UDim2.new(0, 0, 0, 120)
+})
+
+create("UIListLayout", {
+    Padding = UDim.new(0, 3),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+    Parent = killList
+})
+
+local killRows = {}
+
+local killOrder = {
+    "Susportal",
+    "Undyne",
+    "OffHead",
+    "Bob",
+    "Hyperdust",
+    "Outertale",
+    "FSEmerald",
+    "Watercooler"
+}
+
+for index, farmName in ipairs(killOrder) do
+    local row = create("Frame", {
+        Size = UDim2.new(1, 0, 0, 18),
+        BackgroundTransparency = 1,
+        LayoutOrder = index,
+        Parent = killList
+    })
+
+    label(row, {
+        Text = farmConfigs[farmName].displayName,
+        TextSize = 10,
+        TextColor3 = Theme.muted,
+        Size = UDim2.new(0, 120, 1, 0)
+    })
+
+    local track = box(row, {
+        Size = UDim2.new(1, -166, 0, 6),
+        Position = UDim2.new(0, 126, 0.5, -3)
+    })
+    corner(track, 3)
+
+    local fill = box(track, {
+        Size = UDim2.new(0, 0, 1, 0),
+        BackgroundColor3 = Color3.new(1, 1, 1)
+    })
+    corner(fill, 3)
+    accentGradient(fill, 0)
+
+    local count = label(row, {
+        Text = "0",
+        TextSize = 11,
+        Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Right,
+        Position = UDim2.new(1, -34, 0, 0),
+        Size = UDim2.new(0, 34, 1, 0)
+    })
+
+    killRows[farmName] = {fill = fill, count = count}
+end
 
 --==================================================
 -- SUNUCULAR SAYFASI
 --==================================================
 
-local serversContainer = Instance.new("Frame")
-serversContainer.Size = UDim2.new(1, -180, 1, -20)
-serversContainer.Position = UDim2.new(0, 170, 0, 10)
-styleContentPanel(serversContainer)
-serversContainer.Visible = false
-serversContainer.Parent = frame
+local serversPage = pages.servers
 
-local serversHeader = Instance.new("TextLabel")
-serversHeader.Size = UDim2.new(1, -96, 0, 28)
-serversHeader.Position = UDim2.new(0, 0, 0, 0)
-serversHeader.BackgroundTransparency = 1
-serversHeader.TextColor3 = Color3.fromRGB(235, 235, 245)
-serversHeader.Text = "Sunucular  •  Oyuncu / kapasite  •  Ping"
-serversHeader.TextSize = 12
-serversHeader.Font = Enum.Font.GothamBold
-serversHeader.TextXAlignment = Enum.TextXAlignment.Left
-serversHeader.Parent = serversContainer
+label(serversPage, {
+    Text = "Sunucular",
+    TextSize = 13,
+    Font = Enum.Font.GothamBold,
+    Size = UDim2.new(1, -96, 0, 28)
+})
 
-local refreshButton = Instance.new("TextButton")
-refreshButton.Size = UDim2.new(0, 84, 0, 24)
-refreshButton.Position = UDim2.new(1, -84, 0, 2)
-refreshButton.BackgroundColor3 = OFF_COLOR
-refreshButton.TextColor3 = OFF_TEXT
-refreshButton.Text = "YENILE"
-refreshButton.TextSize = 10
-refreshButton.Font = Enum.Font.GothamBold
-refreshButton.AutoButtonColor = false
-refreshButton.BorderSizePixel = 0
-refreshButton.Parent = serversContainer
+local refreshButton = button(serversPage, {
+    Text = "↻  Yenile",
+    Size = UDim2.new(0, 84, 0, 26),
+    Position = UDim2.new(1, -85, 0, 1)
+})
+corner(refreshButton, 9)
+stroke(refreshButton, Theme.accent, 0.4)
+animateButton(refreshButton, function()
+    return Theme.card
+end)
 
-local refreshCorner = Instance.new("UICorner")
-refreshCorner.CornerRadius = UDim.new(0, 8)
-refreshCorner.Parent = refreshButton
+local serversScroll = scrollList(serversPage, {
+    Size = UDim2.new(1, 0, 1, -34),
+    Position = UDim2.new(0, 0, 0, 34)
+})
 
-local refreshStroke = Instance.new("UIStroke")
-refreshStroke.Color = Color3.fromRGB(91, 75, 119)
-refreshStroke.Transparency = 0.2
-refreshStroke.Thickness = 1
-refreshStroke.Parent = refreshButton
-
-addHover(refreshButton)
-
-local serversScroll = Instance.new("ScrollingFrame")
-serversScroll.Size = UDim2.new(1, 0, 1, -34)
-serversScroll.Position = UDim2.new(0, 0, 0, 34)
-serversScroll.BackgroundColor3 = Color3.fromRGB(21, 21, 27)
-serversScroll.BorderSizePixel = 0
-serversScroll.ScrollBarThickness = 5
-serversScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-serversScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-serversScroll.ScrollingDirection = Enum.ScrollingDirection.Y
-serversScroll.Parent = serversContainer
-
-local serversScrollCorner = Instance.new("UICorner")
-serversScrollCorner.CornerRadius = UDim.new(0, 10)
-serversScrollCorner.Parent = serversScroll
-
-local serversListLayout = Instance.new("UIListLayout")
-serversListLayout.Padding = UDim.new(0, 5)
-serversListLayout.SortOrder = Enum.SortOrder.LayoutOrder
-serversListLayout.Parent = serversScroll
-
-local serversListPadding = Instance.new("UIPadding")
-serversListPadding.PaddingTop = UDim.new(0, 7)
-serversListPadding.PaddingBottom = UDim.new(0, 7)
-serversListPadding.PaddingLeft = UDim.new(0, 7)
-serversListPadding.PaddingRight = UDim.new(0, 7)
-serversListPadding.Parent = serversScroll
+create("UIListLayout", {
+    Padding = UDim.new(0, 5),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+    Parent = serversScroll
+})
 
 local function pingColor(ping)
     if not ping then
@@ -1639,6 +1486,16 @@ local function pingColor(ping)
     end
 
     return "#ff6b6b"
+end
+
+local function serverMessage(text, color)
+    return label(serversScroll, {
+        Text = text,
+        TextColor3 = color or Theme.muted,
+        TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Center,
+        Size = UDim2.new(1, 0, 0, 42)
+    })
 end
 
 local serversLoadToken = 0
@@ -1653,14 +1510,7 @@ local function loadServersList()
         end
     end
 
-    local loadingLabel = Instance.new("TextLabel")
-    loadingLabel.Size = UDim2.new(1, -4, 0, 30)
-    loadingLabel.BackgroundTransparency = 1
-    loadingLabel.TextColor3 = Color3.fromRGB(190, 190, 200)
-    loadingLabel.TextSize = 12
-    loadingLabel.Font = Enum.Font.Gotham
-    loadingLabel.Text = "Sunucular yükleniyor..."
-    loadingLabel.Parent = serversScroll
+    local loadingLabel = serverMessage("Sunucular yükleniyor...")
 
     task.spawn(function()
         local placeId = game.PlaceId
@@ -1678,90 +1528,83 @@ local function loadServersList()
         loadingLabel:Destroy()
 
         if not success or not response or type(response.data) ~= "table" then
-            local errorLabel = Instance.new("TextLabel")
-            errorLabel.Size = UDim2.new(1, -4, 0, 42)
-            errorLabel.BackgroundTransparency = 1
-            errorLabel.TextColor3 = Color3.fromRGB(235, 150, 150)
-            errorLabel.TextSize = 12
-            errorLabel.Font = Enum.Font.Gotham
-            errorLabel.TextWrapped = true
-            errorLabel.Text = "Sunucu listesi alınamadı. HTTP isteği desteklenmiyor olabilir."
-            errorLabel.Parent = serversScroll
+            serverMessage(
+                "Sunucu listesi alınamadı. HTTP isteği desteklenmiyor olabilir.",
+                Color3.fromRGB(248, 113, 113)
+            )
             return
         end
 
         if #response.data == 0 then
-            local emptyLabel = Instance.new("TextLabel")
-            emptyLabel.Size = UDim2.new(1, -4, 0, 30)
-            emptyLabel.BackgroundTransparency = 1
-            emptyLabel.TextColor3 = Color3.fromRGB(190, 190, 200)
-            emptyLabel.TextSize = 12
-            emptyLabel.Font = Enum.Font.Gotham
-            emptyLabel.Text = "Listelenecek sunucu bulunamadı."
-            emptyLabel.Parent = serversScroll
+            serverMessage("Listelenecek sunucu bulunamadı.")
             return
         end
 
         for index, server in ipairs(response.data) do
             local isCurrentServer = server.id == game.JobId
+            local playing = tonumber(server.playing) or 0
+            local maxPlayers = tonumber(server.maxPlayers) or 0
 
-            local item = Instance.new("Frame")
-            item.Name = "ServerRow_" .. tostring(index)
-            item.Size = UDim2.new(1, -4, 0, 38)
-            item.BackgroundColor3 = isCurrentServer
-                and Color3.fromRGB(40, 80, 40)
-                or Color3.fromRGB(35, 35, 42)
-            item.BorderSizePixel = 0
-            item.LayoutOrder = index
-            item.Parent = serversScroll
-
-            local itemCorner = Instance.new("UICorner")
-            itemCorner.CornerRadius = UDim.new(0, 8)
-            itemCorner.Parent = item
-
-            local infoText = Instance.new("TextLabel")
-            infoText.Size = UDim2.new(0.67, 0, 1, 0)
-            infoText.Position = UDim2.new(0, 9, 0, 0)
-            infoText.BackgroundTransparency = 1
-            infoText.TextColor3 = Color3.fromRGB(245, 245, 250)
-            infoText.TextXAlignment = Enum.TextXAlignment.Left
-            infoText.Font = Enum.Font.Gotham
-            infoText.RichText = true
+            local item = box(serversScroll, {
+                Name = "ServerRow_" .. tostring(index),
+                Size = UDim2.new(1, 0, 0, 40),
+                BackgroundColor3 = isCurrentServer
+                    and Color3.fromRGB(20, 54, 47)
+                    or Theme.card,
+                LayoutOrder = index
+            })
+            corner(item, 9)
+            stroke(item, isCurrentServer and Theme.green or Theme.border, 0.4)
 
             local pingValue = tonumber(server.ping)
             local pingText = pingValue
                 and (tostring(math.floor(pingValue)) .. " ms")
                 or "? ms"
 
-            infoText.TextSize = 11
-            infoText.Text = string.format(
-                '%s  %d/%d oyuncu  •  <font color="%s">%s</font>',
-                isCurrentServer and "●" or "○",
-                tonumber(server.playing) or 0,
-                tonumber(server.maxPlayers) or 0,
-                pingColor(pingValue),
-                pingText
-            )
-            infoText.Parent = item
+            label(item, {
+                RichText = true,
+                TextSize = 11,
+                Text = string.format(
+                    '%d/%d oyuncu  •  <font color="%s">%s</font>',
+                    playing,
+                    maxPlayers,
+                    pingColor(pingValue),
+                    pingText
+                ),
+                Position = UDim2.new(0, 10, 0, 6),
+                Size = UDim2.new(1, -104, 0, 18)
+            })
 
-            local joinButton = Instance.new("TextButton")
-            joinButton.Size = UDim2.new(0.27, 0, 0.72, 0)
-            joinButton.Position = UDim2.new(0.70, 0, 0.14, 0)
-            joinButton.BackgroundColor3 = isCurrentServer
-                and Color3.fromRGB(65, 95, 65)
-                or Color3.fromRGB(0, 120, 215)
-            joinButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-            joinButton.Text = isCurrentServer and "Buradasın" or "Katıl"
-            joinButton.TextSize = 11
-            joinButton.Font = Enum.Font.GothamBold
-            joinButton.Parent = item
+            local track = box(item, {
+                Size = UDim2.new(1, -108, 0, 4),
+                Position = UDim2.new(0, 10, 0, 29),
+                BackgroundColor3 = Theme.off
+            })
+            corner(track, 2)
 
-            local joinCorner = Instance.new("UICorner")
-            joinCorner.CornerRadius = UDim.new(0, 6)
-            joinCorner.Parent = joinButton
+            local fill = box(track, {
+                Size = UDim2.new(maxPlayers > 0 and math.clamp(playing / maxPlayers, 0, 1) or 0, 0, 1, 0),
+                BackgroundColor3 = Color3.new(1, 1, 1)
+            })
+            corner(fill, 2)
+            accentGradient(fill, 0)
+
+            local joinColor = isCurrentServer and Color3.fromRGB(38, 110, 85) or Theme.accent
+
+            local joinButton = button(item, {
+                Text = isCurrentServer and "Buradasın" or "Katıl",
+                BackgroundColor3 = joinColor,
+                Size = UDim2.new(0, 80, 0, 26),
+                Position = UDim2.new(1, -88, 0.5, -13)
+            })
+            corner(joinButton, 8)
 
             if not isCurrentServer then
                 local serverId = server.id
+
+                animateButton(joinButton, function()
+                    return joinColor
+                end)
 
                 joinButton.MouseButton1Click:Connect(function()
                     joinButton.Text = "Gidiliyor..."
@@ -1783,83 +1626,253 @@ local function loadServersList()
     end)
 end
 
-refreshButton.MouseButton1Click:Connect(function()
-    loadServersList()
-end)
+refreshButton.MouseButton1Click:Connect(loadServersList)
 
 --==================================================
 -- SAYFA DEGISTIRME
 --==================================================
 
-setActivePage = function(activePage)
-    currentPage = activePage
+local function setActivePage(activePage)
+    for name, page in pairs(pages) do
+        local selected = name == activePage
 
-    farmContainer.Visible = activePage == "farm"
-    otherWorldContainer.Visible = activePage == "otherWorld"
-    settingsContainer.Visible = activePage == "settings"
-    serversContainer.Visible = activePage == "servers"
-
-    for pageName, pageButton in pairs(pageButtons) do
-        local selected = pageName == activePage
-
-        pageButton.TextColor3 = selected and ON_TEXT or OFF_TEXT
-        tween(pageButton, {BackgroundColor3 = selected and ON_COLOR or OFF_COLOR}, 0.18)
-
-        pageBars[pageName].Visible = selected
-
-        local stroke = pageButtonStrokes[pageName]
-        stroke.Color = selected
-            and Color3.fromRGB(190, 133, 255)
-            or Color3.fromRGB(82, 68, 103)
-        stroke.Transparency = selected and 0.08 or 0.45
+        page.Visible = selected
+        tabButtons[name].TextColor3 = selected and Theme.text or Theme.muted
     end
+
+    tween(indicator, {Position = UDim2.new(0, 6, 0, tabPositions[activePage])}, 0.22)
+
+    -- Kucuk kayma animasyonu
+    pages[activePage].Position = UDim2.new(0, 0, 0, 10)
+    tween(pages[activePage], {Position = UDim2.new(0, 0, 0, 0)}, 0.22)
 end
 
-farmPageButton.MouseButton1Click:Connect(function()
-    setActivePage("farm")
-end)
+for name, tabButton in pairs(tabButtons) do
+    tabButton.MouseButton1Click:Connect(function()
+        setActivePage(name)
 
-settingsPageButton.MouseButton1Click:Connect(function()
-    setActivePage("settings")
-end)
-
-serversPageButton.MouseButton1Click:Connect(function()
-    setActivePage("servers")
-    loadServersList()
-end)
-
-otherWorldPageButton.MouseButton1Click:Connect(function()
-    setActivePage("otherWorld")
-end)
+        if name == "servers" then
+            loadServersList()
+        end
+    end)
+end
 
 setActivePage("farm")
 
 --==================================================
--- KUCULTME TUSU
+-- BUTON DURUMU
 --==================================================
 
-minimizeButton.MouseButton1Click:Connect(function()
-    minimized = not minimized
+local function setButtonState(farmName, isOn)
+    local toggle = bossToggles[farmName]
 
-    if minimized then
-        sidebar.Visible = false
-        versionBadge.Visible = false
-        farmContainer.Visible = false
-        otherWorldContainer.Visible = false
-        settingsContainer.Visible = false
-        serversContainer.Visible = false
-        miniLabel.Visible = true
-        minimizeButton.Text = "+"
-        tween(frame, {Size = MINI_SIZE}, 0.2)
+    if toggle then
+        toggle.set(isOn)
+    end
+end
+
+local function resetBossButtons()
+    for farmName in pairs(bossToggles) do
+        setButtonState(farmName, false)
+    end
+end
+
+local function setAutoLevelState(on)
+    autoLevelToggle.set(on)
+end
+
+--==================================================
+-- FARMI ACMA/KAPAMA
+--==================================================
+
+local function selectFarm(farmName)
+    if activeFarm and farmStartTime then
+        pauseFarmTimer()
+    end
+
+    releaseHeldInputs()
+    activeFarm = farmName
+    farmNeedsTeleport = true
+    resumeFarmTimer()
+    setStatus(farmConfigs[farmName].displayName .. " selected; waiting to teleport")
+
+    resetBossButtons()
+    setButtonState(farmName, true)
+end
+
+local function stopFarm(message)
+    releaseHeldInputs()
+    pauseFarmTimer()
+    activeFarm = nil
+    farmStartTime = nil
+    farmNeedsTeleport = true
+    setStatus(message)
+    resetBossButtons()
+end
+
+local function activateFarm(farmName)
+    autoLevel = false
+    setAutoLevelState(false)
+
+    if activeFarm == farmName then
+        watercoolerNeedsReentry = false
+        stopFarm("Farm stopped")
+        return
+    end
+
+    selectFarm(farmName)
+end
+
+for farmName, toggle in pairs(bossToggles) do
+    toggle.button.MouseButton1Click:Connect(function()
+        local succeeded, err = pcall(function()
+            activateFarm(farmName)
+        end)
+
+        if not succeeded then
+            warn(farmName .. " button failed: " .. tostring(err))
+            setStatus("Button error: " .. tostring(err))
+        end
+    end)
+end
+
+autoLevelToggle.button.MouseButton1Click:Connect(function()
+    if autoLevel then
+        autoLevel = false
+        stopFarm("Auto Level stopped")
+        setAutoLevelState(false)
     else
-        sidebar.Visible = true
-        versionBadge.Visible = true
-        miniLabel.Visible = false
-        minimizeButton.Text = "-"
-        tween(frame, {Size = FULL_SIZE}, 0.2)
-        setActivePage(currentPage)
+        autoLevel = true
+        setAutoLevelState(true)
+
+        local target = getBossForLevel(getLevel())
+
+        if target then
+            selectFarm(target)
+        else
+            setStatus("Below level 305; no target boss")
+        end
     end
 end)
+
+--==================================================
+-- XP NPC ISINLANMA
+--==================================================
+
+npcTeleportButton.MouseButton1Click:Connect(function()
+    autoLevel = false
+    setAutoLevelState(false)
+    stopFarm("Teleporting to the XP NPC")
+
+    local succeeded, err = pcall(function()
+        local character = player.Character
+
+        if not character then
+            character = player.CharacterAdded:Wait()
+        end
+
+        local root = character:WaitForChild("HumanoidRootPart", 10)
+
+        if not root then
+            error("HumanoidRootPart was not found")
+        end
+
+        root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+        root.CFrame = xpCapsuleNpcPosition
+    end)
+
+    if not succeeded then
+        warn("NPC teleport failed: " .. tostring(err))
+        setStatus("NPC teleport failed")
+        npcTeleportButton.Text = "❌ Işınlanma hatası"
+
+        task.wait(2)
+
+        npcTeleportButton.Text = "📍 XP NPC'ye Işınlan"
+    else
+        setStatus("Arrived at the XP NPC")
+    end
+end)
+
+--==================================================
+-- KUCULTME (YUZEN MINI BAR)
+--==================================================
+
+local pill = box(screenGui, {
+    Size = UDim2.new(0, 196, 0, 40),
+    Position = UDim2.new(0, 12, 0, 60),
+    BackgroundColor3 = Theme.bg,
+    Active = true,
+    Visible = false
+})
+corner(pill, 20)
+stroke(pill, Theme.accent, 0.2, 1.5)
+statusDot(pill, UDim2.new(0, 16, 0.5, -4))
+
+local miniLabel = label(pill, {
+    Text = "ELITE HUB  •  IDLE",
+    TextSize = 11,
+    Font = Enum.Font.GothamBold,
+    Position = UDim2.new(0, 33, 0, 0),
+    Size = UDim2.new(1, -72, 1, 0)
+})
+
+local openButton = button(pill, {
+    Text = "+",
+    TextSize = 18,
+    Size = UDim2.new(0, 30, 0, 30),
+    Position = UDim2.new(1, -35, 0, 5)
+})
+corner(openButton, 15)
+animateButton(openButton, function()
+    return Theme.card
+end)
+
+makeDraggable(pill, pill)
+
+local minimized = false
+
+minimizeButton.MouseButton1Click:Connect(function()
+    minimized = true
+    tween(windowScale, {Scale = getFitScale() * 0.85}, 0.12)
+
+    task.delay(0.12, function()
+        if minimized then
+            window.Visible = false
+            pill.Visible = true
+        end
+    end)
+end)
+
+openButton.MouseButton1Click:Connect(function()
+    minimized = false
+    pill.Visible = false
+    window.Visible = true
+    windowScale.Scale = getFitScale() * 0.85
+
+    TweenService:Create(
+        windowScale,
+        TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+        {Scale = getFitScale()}
+    ):Play()
+end)
+
+-- Ekrana gore boyutlandir + acilis animasyonu
+windowScale.Scale = getFitScale() * 0.85
+
+TweenService:Create(
+    windowScale,
+    TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+    {Scale = getFitScale()}
+):Play()
+
+if workspace.CurrentCamera then
+    workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+        if not minimized then
+            windowScale.Scale = getFitScale()
+        end
+    end)
+end
 
 --==================================================
 -- FORMATLAR
@@ -1913,35 +1926,37 @@ task.spawn(function()
             end
         end)
 
-        if activeFarm then
-            farmInfo.Text = "● ACTIVE: " .. farmConfigs[activeFarm].displayName
-            sbDot.BackgroundColor3 = Color3.fromRGB(94, 220, 130)
-            sbStatus.Text = "RUNNING"
-            miniLabel.Text = "ELITE HUB  •  RUNNING"
-        else
-            farmInfo.Text = "Farm inactive"
-            sbDot.BackgroundColor3 = Color3.fromRGB(120, 118, 135)
-            sbStatus.Text = "IDLE"
-            miniLabel.Text = "ELITE HUB  •  IDLE"
+        local running = activeFarm ~= nil
+
+        for _, dot in ipairs(statusDots) do
+            dot.BackgroundColor3 = running and Theme.green or Theme.idle
         end
 
-        sbLevel.Text = "LV " .. formatNumber(level)
+        sbStatus.Text = running and "RUNNING" or "IDLE"
+        sbFarm.Text = running and farmConfigs[activeFarm].displayName or "Farm kapalı"
+        sbTime.Text = formatTime(currentFarmTime)
+        miniLabel.Text = "ELITE HUB  •  " .. (running and "RUNNING" or "IDLE")
+        levelPill.Text = "LV " .. formatNumber(level)
 
-        statValueLabels["LEVEL"].Text = formatNumber(level)
-        statValueLabels["GOLD"].Text = formatNumber(gold)
-        statValueLabels["BOSS KILLS"].Text = formatNumber(totalKills)
-        statValueLabels["FARM TIME"].Text = formatTime(currentFarmTime)
+        statValueLabels.level.Text = formatNumber(level)
+        statValueLabels.gold.Text = formatNumber(gold)
+        statValueLabels.kills.Text = formatNumber(totalKills)
+        statValueLabels.time.Text = formatTime(currentFarmTime)
 
-        killsBox.Text =
-            "   BOSS KILLS\n\n" ..
-            "   UNDYNE: " .. tostring(kills.Undyne) ..
-            "        OUTERTALE: " .. tostring(kills.Outertale) ..
-            "\n   HYPERDUST: " .. tostring(kills.Hyperdust) ..
-            "        BOB: " .. tostring(kills.Bob) ..
-            "\n   OFF HEAD: " .. tostring(kills.OffHead) ..
-            "        SUSPORTAL: " .. tostring(kills.Susportal) ..
-            "\n   FS EMERALD: " .. tostring(kills.FSEmerald) ..
-            "        WATERCOOLER: " .. tostring(kills.Watercooler)
+        for farmName, requirement in pairs(bossRequirements) do
+            bossToggles[farmName].subtitle.Text = requirement .. "  •  " .. kills[farmName] .. " kill"
+        end
+
+        local maxKills = 1
+
+        for _, amount in pairs(kills) do
+            maxKills = math.max(maxKills, amount)
+        end
+
+        for farmName, row in pairs(killRows) do
+            row.count.Text = tostring(kills[farmName])
+            row.fill.Size = UDim2.new(kills[farmName] / maxKills, 0, 1, 0)
+        end
     end
 end)
 
@@ -1954,26 +1969,16 @@ task.spawn(function()
         task.wait(0.5)
 
         if autoLevel then
-            local level = getLevel()
-            local target = getBossForLevel(level)
+            local target = getBossForLevel(getLevel())
 
             if target and target ~= activeFarm then
-                if activeFarm and farmStartTime then
-                    pauseFarmTimer()
-                end
-
-                releaseHeldInputs()
-                activeFarm = target
-                farmNeedsTeleport = true
-                resumeFarmTimer()
-                setStatus(farmConfigs[target].displayName .. " selected; waiting to teleport")
-
-                resetBossButtons()
-                setButtonState(target, true)
+                selectFarm(target)
             end
         end
     end
 end)
+
+end -- MODERN GUI sonu
 
 --==================================================
 -- OLDURME KAYDI
