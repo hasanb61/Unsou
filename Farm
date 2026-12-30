@@ -307,7 +307,6 @@ releaseHeldMouse = function()
     return true
 end
 
--- Heal gibi tiklamalar fareyi biraktigi icin, basili tutma varsa tekrar bas.
 local function restoreHeldMouse()
     if heldMousePosition then
         local position = heldMousePosition
@@ -352,7 +351,6 @@ end
 
 --==================================================
 -- BOSS MODELI BULMA
--- Tum slotlari tarar, slot numarasi degisse de sorun olmaz.
 --==================================================
 
 local function nameMatches(objName, target, prefix)
@@ -476,7 +474,6 @@ end
 
 --==================================================
 -- OFF HEAD SLOT BULMA
--- Yapi: ActiveBosses > SlotX > Bosses > 1 > OOF head
 --==================================================
 
 local function findOffHeadSlot()
@@ -581,9 +578,7 @@ local function getHealthPercent()
 end
 
 --==================================================
--- AUTO HEAL (yalnizca 3 tusu, can %30 alti)
--- Heal tiklamasi fareyi biraktigi icin, Watercooler'daki
--- basili tutma heal sonrasi tekrar basilir.
+-- AUTO HEAL
 --==================================================
 
 local healing = false
@@ -616,10 +611,7 @@ local function doHeal()
 
         task.wait(0.3)
         equipSword()
-
-        -- Watercooler fix: fare birakildiysa tekrar bas
         restoreHeldMouse()
-
         task.wait(3.5)
     end)
 
@@ -698,9 +690,7 @@ local function getBossForLevel(level)
 end
 
 --==================================================
---==================================================
 -- MODERN GUI (v2.0)
---==================================================
 --==================================================
 
 do
@@ -721,10 +711,6 @@ local Theme = {
 }
 
 local WINDOW_W, WINDOW_H = 540, 350
-
---==================================================
--- YARDIMCI FONKSIYONLAR
---==================================================
 
 local function create(className, props)
     local obj = Instance.new(className)
@@ -812,7 +798,6 @@ local function button(parent, props)
     return create("TextButton", base)
 end
 
--- Hover + basma animasyonu
 local function animateButton(target, getColor)
     local scale = create("UIScale", {Parent = target})
 
@@ -863,7 +848,6 @@ local function scrollList(parent, props)
     return scroll
 end
 
--- Acma/kapama anahtarli kart
 local function toggleCard(parent, titleText, subText, props)
     local card = button(parent, props or {})
     corner(card, 10)
@@ -958,7 +942,6 @@ local function statusBar(parent)
     })
 end
 
--- Fare ve dokunma ile surukleme
 local function makeDraggable(handle, target)
     local dragging = false
     local dragInput, dragStart, startPosition
@@ -1012,8 +995,6 @@ local screenGui = create("ScreenGui", {
     Parent = player.PlayerGui
 })
 
--- Pencere solda acilir: otomatik tiklama ekranin ortasina bastigi icin
--- orta nokta bos kalmali.
 local window = box(screenGui, {
     Name = "Window",
     Size = UDim2.new(0, WINDOW_W, 0, WINDOW_H),
@@ -1040,7 +1021,6 @@ local function getFitScale()
     return math.clamp(math.min(fitWidth, fitHeight), 0.45, 1)
 end
 
--- Donen neon kenarlik
 local windowStroke = stroke(window, Color3.new(1, 1, 1), 0.1, 1.5)
 
 local borderGradient = create("UIGradient", {
@@ -1140,7 +1120,6 @@ local sidebar = box(window, {
 })
 corner(sidebar, 12)
 
--- Secili sekmenin arkasinda kayan vurgu
 local indicator = box(sidebar, {
     Size = UDim2.new(1, -12, 0, 34),
     Position = UDim2.new(0, 6, 0, 6),
@@ -1194,7 +1173,6 @@ for index, tab in ipairs(tabOrder) do
     })
 end
 
--- Sol alt durum karti
 local sideStatus = box(sidebar, {
     Size = UDim2.new(1, -12, 0, 78),
     Position = UDim2.new(0, 6, 1, -84)
@@ -1642,7 +1620,6 @@ local function setActivePage(activePage)
 
     tween(indicator, {Position = UDim2.new(0, 6, 0, tabPositions[activePage])}, 0.22)
 
-    -- Kucuk kayma animasyonu
     pages[activePage].Position = UDim2.new(0, 0, 0, 10)
     tween(pages[activePage], {Position = UDim2.new(0, 0, 0, 0)}, 0.22)
 end
@@ -1857,7 +1834,6 @@ openButton.MouseButton1Click:Connect(function()
     ):Play()
 end)
 
--- Ekrana gore boyutlandir + acilis animasyonu
 windowScale.Scale = getFitScale() * 0.85
 
 TweenService:Create(
@@ -1978,6 +1954,302 @@ task.spawn(function()
     end
 end)
 
+--==================================================
+-- AUTO SPIN SEKMESI (+ MANUEL SPIN BUTONU)
+--==================================================
+
+local function buildAutoSpin()
+    local DEGIS = {
+        noelle = true, flowey = true, froggit = true, gerson = true, flower = true,
+        mettaton = true, asgore = true, undyne = true, papyrus = true
+    }
+    local ISTENEN = {chara = true, sans = true, gaster = true}
+    local MAKS_SPIN = 100
+    local BEKLEME = 5
+
+    -- Sol menu butonu ve sayfa
+    local y = 6 + #tabOrder * 39
+
+    local tabButton = button(sidebar, {
+        Text = "🎲  Auto Spin",
+        Size = UDim2.new(1, -12, 0, 34),
+        Position = UDim2.new(0, 6, 0, y),
+        BackgroundTransparency = 1,
+        TextColor3 = Theme.muted,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ZIndex = 2
+    })
+    create("UIPadding", {PaddingLeft = UDim.new(0, 9), Parent = tabButton})
+
+    local page = create("Frame", {
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundTransparency = 1,
+        Visible = false,
+        Parent = content
+    })
+
+    tabButtons.autoSpin = tabButton
+    tabPositions.autoSpin = y
+    pages.autoSpin = page
+
+    tabButton.MouseButton1Click:Connect(function()
+        setActivePage("autoSpin")
+    end)
+
+    local toggle = toggleCard(page, "🎲 AUTO SPIN", "Chara / Sans / Gaster gelince durur", {
+        Size = UDim2.new(1, 0, 0, 52)
+    })
+
+    local card = box(page, {
+        Size = UDim2.new(1, 0, 0, 116),
+        Position = UDim2.new(0, 0, 0, 60)
+    })
+    corner(card, 12)
+    stroke(card, Theme.border, 0.3)
+
+    local skillLabel = label(card, {
+        Text = "Skill: -",
+        TextSize = 17,
+        Font = Enum.Font.GothamBlack,
+        TextColor3 = Theme.accent2,
+        Position = UDim2.new(0, 14, 0, 12),
+        Size = UDim2.new(1, -28, 0, 22)
+    })
+
+    local countLabel = label(card, {
+        Text = "Spin: 0 / " .. MAKS_SPIN,
+        TextSize = 11,
+        TextColor3 = Theme.muted,
+        Position = UDim2.new(0, 14, 0, 40),
+        Size = UDim2.new(1, -28, 0, 16)
+    })
+
+    local messageLabel = label(card, {
+        Text = "Hazır",
+        TextSize = 10,
+        TextWrapped = true,
+        TextYAlignment = Enum.TextYAlignment.Top,
+        Position = UDim2.new(0, 14, 0, 66),
+        Size = UDim2.new(1, -28, 0, 40)
+    })
+
+    local manualSpinButton = button(page, {
+        Text = "🎲  Tek Spin At",
+        Size = UDim2.new(1, 0, 0, 34),
+        Position = UDim2.new(0, 0, 0, 184)
+    })
+    corner(manualSpinButton, 10)
+    stroke(manualSpinButton, Theme.accent2, 0.45)
+    animateButton(manualSpinButton, function()
+        return Theme.card
+    end)
+
+    -- "Skill:xxx" adli tek objeyi bulur (menu yazilarini saymaz)
+    local function findSkill()
+        local found = {}
+
+        local function scan(root)
+            if not root then
+                return
+            end
+
+            for _, obj in ipairs(root:GetDescendants()) do
+                local name = string.match(string.lower(obj.Name), "^skill:%s*(.-)%s*$")
+
+                if name and not obj:IsDescendantOf(player.PlayerGui) then
+                    table.insert(found, {obj = obj, name = name})
+                end
+            end
+        end
+
+        scan(player)
+        scan(player.Character)
+
+        if #found == 1 then
+            return found[1].obj, found[1].name, 1
+        end
+
+        return nil, nil, #found
+    end
+
+    local running = false
+    local manualBusy = false
+    local myId = 0
+
+    local function finish(message)
+        running = false
+        toggle.set(false)
+        messageLabel.Text = message
+    end
+
+    manualSpinButton.MouseButton1Click:Connect(function()
+        if running or manualBusy then
+            return
+        end
+
+        manualBusy = true
+        manualSpinButton.Text = "Spin atılıyor..."
+        messageLabel.Text = "Tek spin gönderiliyor..."
+
+        task.spawn(function()
+            local ok, err = pcall(function()
+                local remote = game:GetService("ReplicatedStorage"):WaitForChild("SkillSpin", 5)
+                if not remote then
+                    messageLabel.Text = "SkillSpin remote bulunamadı"
+                    return
+                end
+
+                local obj, skill, count = findSkill()
+                if not obj then
+                    messageLabel.Text = "Tek bir Skill: objesi bulamadım (bulunan: " .. count .. ")"
+                    return
+                end
+
+                remote:FireServer()
+                task.wait(0.45)
+
+                local _, newSkill = findSkill()
+                skillLabel.Text = "Skill: " .. (newSkill or skill or "-")
+                messageLabel.Text = "Tek spin atıldı"
+            end)
+
+            if not ok then
+                warn("Manual spin failed: " .. tostring(err))
+                messageLabel.Text = "Hata: " .. tostring(err)
+            end
+
+            manualBusy = false
+            manualSpinButton.Text = "🎲  Tek Spin At"
+        end)
+    end)
+
+    local function spinLoop(id)
+        local remote = game:GetService("ReplicatedStorage"):WaitForChild("SkillSpin", 5)
+
+        if not remote then
+            return "SkillSpin remote bulunamadı"
+        end
+
+        local function alive()
+            return _G.OtoSpinId == id and screenGui.Parent ~= nil
+        end
+
+        local obj, skill, count = findSkill()
+
+        if not obj then
+            return "Tek bir Skill: objesi bulamadım (bulunan: " .. count .. ")"
+        end
+
+        local spins = 0
+        local unchanged = 0
+
+        while alive() do
+            skillLabel.Text = "Skill: " .. skill
+            countLabel.Text = "Spin: " .. spins .. " / " .. MAKS_SPIN
+
+            if ISTENEN[skill] then
+                return "GELDİ: " .. skill .. " 🎉"
+            end
+
+            if not DEGIS[skill] then
+                return "Listede olmayan skill: " .. skill .. ", durdum"
+            end
+
+            if spins >= MAKS_SPIN then
+                return MAKS_SPIN .. " spin bitti, istediğin gelmedi"
+            end
+
+            if activeFarm or autoLevel then
+                return "Farm açıldı, spin durdu"
+            end
+
+            remote:FireServer()
+            spins += 1
+
+            local startedAt = tick()
+            local changed = false
+
+            repeat
+                task.wait(0.1)
+                local newObj, newSkill = findSkill()
+                changed = newObj ~= nil and (newObj ~= obj or newSkill ~= skill)
+            until changed or not alive() or tick() - startedAt > BEKLEME
+
+            task.wait(0.3)
+
+            local newObj, newSkill = findSkill()
+
+            if not newObj then
+                return "Skill objesi kayboldu, durdum"
+            end
+
+            if newObj ~= obj or newSkill ~= skill then
+                obj, skill, unchanged = newObj, newSkill, 0
+            else
+                unchanged += 1
+
+                if unchanged >= 3 then
+                    skillLabel.Text = "Skill: " .. skill
+                    return "Skill değişmiyor, durdum"
+                end
+            end
+
+            skillLabel.Text = "Skill: " .. skill
+            countLabel.Text = "Spin: " .. spins .. " / " .. MAKS_SPIN
+        end
+
+        return "Durduruldu"
+    end
+
+    toggle.button.MouseButton1Click:Connect(function()
+        if running then
+            _G.OtoSpinId = (_G.OtoSpinId or 0) + 1
+            finish("Durduruldu")
+            return
+        end
+
+        autoLevel = false
+        setAutoLevelState(false)
+        stopFarm("Auto Spin başladı")
+
+        _G.OtoSpinId = (_G.OtoSpinId or 0) + 1
+        myId = _G.OtoSpinId
+        local id = myId
+
+        running = true
+        toggle.set(true)
+        messageLabel.Text = "Spin atılıyor..."
+
+        task.spawn(function()
+            local succeeded, result = pcall(spinLoop, id)
+
+            if id ~= myId or not running then
+                return
+            end
+
+            if succeeded then
+                finish(result)
+            else
+                warn("Auto Spin failed: " .. tostring(result))
+                finish("Hata: " .. tostring(result))
+            end
+        end)
+    end)
+
+    task.spawn(function()
+        while screenGui.Parent do
+            if page.Visible and not running then
+                local _, skill = findSkill()
+                skillLabel.Text = "Skill: " .. (skill or "-")
+            end
+
+            task.wait(0.5)
+        end
+    end)
+end
+
+buildAutoSpin()
+
 end -- MODERN GUI sonu
 
 --==================================================
@@ -2008,7 +2280,6 @@ local function goSafe()
     end)
 end
 
--- Boss olunce: yuruyerek giden bosslarda odada kal, digerlerinde safe noktaya git
 local function afterKill(config)
     if config.walk and SKIP_SAFE_ON_WALK then
         return
@@ -2068,7 +2339,6 @@ end
 
 --==================================================
 -- PORTALA YURUYEREK GITME
--- 200 stud'dan uzaksa false doner (isinlanmaya duser)
 --==================================================
 
 local function walkToPortal(portal, farmName)
@@ -2124,7 +2394,6 @@ local function walkToPortal(portal, farmName)
 
         humanoid:MoveTo(target)
 
-        -- takilirsa zipla
         if tick() - lastCheck >= 1 then
             if (root.Position - lastPos).Magnitude < 1 then
                 humanoid.Jump = true
@@ -2465,7 +2734,6 @@ local function runWatercoolerFarm(farmName, config)
         return
     end
 
-    -- havada sabit kalma
     local hoverCFrame = nil
     local hoverConnection = RunService.Heartbeat:Connect(function()
         if activeFarm ~= farmName or not hoverCFrame then
@@ -2560,8 +2828,6 @@ local function runWatercoolerFarm(farmName, config)
             return
         end
 
-        -- Boss varken mouse surekli basili kalir (yenileme yok).
-        -- Boss kaybolunca birakilir, geri gelirse tekrar basilir.
         if targetBoss and isBossModelActive(targetBoss) then
             missingSince = nil
 
@@ -2672,9 +2938,6 @@ end
 
 --==================================================
 -- FS EMERALD PAPYRUS OZEL SAVAS
--- Acilis: 1 ile bir vurus, 2 ile bir vurus, tekrar 1
--- Her 20 sn: 2'yi eline al, bir vur, 1'e don
--- Heal: ortak auto heal (3 tusu, can %30 alti)
 --==================================================
 
 local function useSecondWeaponOnce()
@@ -2690,7 +2953,6 @@ local function useSecondWeaponOnce()
 end
 
 local function runFsFight(farmName, config)
-    -- Acilis
     equipSword()
     task.wait(0.15)
     centerClick()
@@ -2765,10 +3027,6 @@ local function runBoss(farmName)
     local bossBeforeSpecial = nil
     local offHeadSlot = nil
 
-    --==============================================
-    -- PORTALA GIT (BOSS YOKSA YA DA ISINLANMA GEREKIYORSA)
-    --==============================================
-
     local bossAlreadyPresent = false
 
     if config.offHeadDeathBySlot then
@@ -2808,12 +3066,6 @@ local function runBoss(farmName)
         pressKey(Enum.KeyCode.W)
     end
 
-    --==============================================
-    -- GIRIS BEKLEMESI
-    -- FS Emerald: hemen 5 yetenegi, sonra 5 saniye bekle
-    -- Digerleri: 6 saniye kalkan beklemesi
-    --==============================================
-
     if config.fsCombat then
         setStatus("Using special ability")
         useSpecialAbility()
@@ -2852,10 +3104,6 @@ local function runBoss(farmName)
     if activeFarm ~= farmName then
         return
     end
-
-    --==============================================
-    -- HEDEF BOSSU BEKLE
-    --==============================================
 
     setStatus("Searching for " .. config.displayName)
 
@@ -2906,19 +3154,11 @@ local function runBoss(farmName)
     bossBeforeSpecial = boss
     setStatus(config.displayName .. " found; starting attack")
 
-    --==============================================
-    -- FS EMERALD: OZEL SAVAS DONGUSU
-    --==============================================
-
     if config.fsCombat then
         setStatus("Fighting " .. config.displayName)
         runFsFight(farmName, config)
         return
     end
-
-    --==============================================
-    -- SALDIRI: 5 -> 1 -> TIKLAMA
-    --==============================================
 
     if config.special then
         setStatus("Using special ability")
@@ -2928,19 +3168,13 @@ local function runBoss(farmName)
             return
         end
 
-        -- 5'ten sonra her zaman 1'e bas
         equipSword()
-
         task.wait(0.15)
     else
         equipSword()
     end
 
     setStatus("Fighting " .. config.displayName)
-
-    --==============================================
-    -- 5 TUSU TEK BASINA BOSSU OLDURDU MU?
-    --==============================================
 
     if config.offHeadDeathBySlot then
         if offHeadSlot and not offHeadSlotExists(offHeadSlot) then
@@ -2949,9 +3183,7 @@ local function runBoss(farmName)
             setStatus("Boss defeated")
 
             task.wait(2)
-
             afterKill(config)
-
             return
         end
     elseif bossBeforeSpecial then
@@ -2961,16 +3193,10 @@ local function runBoss(farmName)
             setStatus("Boss defeated")
 
             task.wait(2)
-
             afterKill(config)
-
             return
         end
     end
-
-    --==============================================
-    -- NORMAL OTOMATIK TIKLAMA
-    --==============================================
 
     local lastClick = 0
 
@@ -2980,16 +3206,13 @@ local function runBoss(farmName)
         end
 
         if config.offHeadDeathBySlot then
-            -- Off Head olumu = ActiveBosses slotunun kaybolmasi
             if not offHeadSlotExists(offHeadSlot) then
                 registerKill(farmName)
                 farmNeedsTeleport = true
                 setStatus("Boss defeated")
 
                 task.wait(2)
-
                 afterKill(config)
-
                 return
             end
         else
@@ -3001,9 +3224,7 @@ local function runBoss(farmName)
                 setStatus("Boss defeated")
 
                 task.wait(2)
-
                 afterKill(config)
-
                 return
             end
         end
@@ -3028,7 +3249,6 @@ task.spawn(function()
 
             runBoss(selectedFarm)
 
-            -- Secilen farm degismediyse sonraki dongüye gec
             if activeFarm == selectedFarm then
                 if not farmStartTime then
                     farmStartTime = tick()
