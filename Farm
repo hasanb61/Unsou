@@ -2200,12 +2200,12 @@ local spawnTpButton = button(page, {
             local changed = false
 
             repeat
-                task.wait(0.1)
+                task.wait(0.05)
                 local newObj, newSkill = findSkill()
                 changed = newObj ~= nil and (newObj ~= obj or newSkill ~= skill)
-            until changed or not alive() or tick() - startedAt > BEKLEME
+            until changed or not alive() or tick() - startedAt > 1.8
 
-            task.wait(0.3)
+            task.wait(0.1)
 
             local newObj, newSkill = findSkill()
 
@@ -2218,7 +2218,7 @@ local spawnTpButton = button(page, {
             else
                 unchanged += 1
 
-                if unchanged >= 3 then
+                if unchanged >= 5 then
                     skillLabel.Text = "Skill: " .. skill
                     return "Skill değişmiyor, durdum"
                 end
