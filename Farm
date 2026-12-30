@@ -2122,7 +2122,37 @@ local function buildAutoSpin()
             manualSpinButton.Text = "🎲  Tek Spin At"
         end)
     end)
+local spawnTpButton = button(page, {
+        Text = "📍  Spawn Location'a Işınlan",
+        Size = UDim2.new(1, 0, 0, 34),
+        Position = UDim2.new(0, 0, 0, 224)
+    })
+    corner(spawnTpButton, 10)
+    stroke(spawnTpButton, Theme.accent2, 0.45)
+    animateButton(spawnTpButton, function()
+        return Theme.card
+    end)
 
+    spawnTpButton.MouseButton1Click:Connect(function()
+        local succeeded, err = pcall(function()
+            local character = player.Character or player.CharacterAdded:Wait()
+            local root = character:WaitForChild("HumanoidRootPart", 10)
+
+            if not root then
+                error("HumanoidRootPart bulunamadı")
+            end
+
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.CFrame = CFrame.new(938, 1467, 3476)
+        end)
+
+        if succeeded then
+            messageLabel.Text = "Spawn Location'a ışınlanıldı"
+        else
+            warn("Spawn teleport failed: " .. tostring(err))
+            messageLabel.Text = "Işınlanma hatası: " .. tostring(err)
+        end
+    end)
     local function spinLoop(id)
         local remote = game:GetService("ReplicatedStorage"):WaitForChild("SkillSpin", 5)
 
