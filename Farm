@@ -1662,7 +1662,10 @@ end
 -- FARMI ACMA/KAPAMA
 --==================================================
 
+local stopIntegratedReset
+
 local function selectFarm(farmName)
+    if stopIntegratedReset then stopIntegratedReset() end
     if activeFarm and farmStartTime then
         pauseFarmTimer()
     end
@@ -2279,6 +2282,1096 @@ local spawnTpButton = button(page, {
 end
 
 buildAutoSpin()
+
+
+-- AUTO RESET, Elite Hub icinden yonetilir.
+local hubStatus=setStatus
+local function initializeIntegratedReset()
+-- Unwavering Soul - Standalone Auto Reset Script
+-- Loop: LV < 305 (XP Capsule L) -> LV 305..6000 (Boss Farm) -> LV 6000+ & TP 70+ (Reset Boss Rush)
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local VIM = game:GetService("VirtualInputManager")
+local VirtualUser = game:GetService("VirtualUser")
+
+local player = Players.LocalPlayer
+
+--==================================================
+-- CONFIG
+--==================================================
+
+local TARGET_RESET_LV = 6000
+local TARGET_RESET_TP = 70
+local XP_PHASE_TARGET_LV = 305
+local SECOND_WEAPON_INTERVAL = 20
+local ATTACK_DISTANCE = 4.5
+local HEAL_THRESHOLD_PERCENT = 65
+
+local PORTALS = {
+    Susportal = {
+        displayName = "Susportal",
+        bossName = "Imposter",
+        cframe = CFrame.new(-427.471497, 63.884747, -1284.066895),
+    },
+    Undyne = {
+        displayName = "Undyne Ultra",
+        bossName = "UndyneULTRA",
+        cframe = CFrame.new(-2425.594482, 533.914124, -588.212769),
+    },
+    OffHead = {
+        displayName = "Off Head",
+        bossName = "OOF Head",
+        cframe = CFrame.new(-2443.704346, 533.914124, -443.532684),
+        offHeadDeathBySlot = true,
+    },
+    Bob = {
+        displayName = "Bob",
+        bossName = "Bob",
+        cframe = CFrame.new(-8357.225586, 1256.586548, -860.260864),
+    },
+    Hyperdust = {
+        displayName = "Hyperdust",
+        bossName = "HyperDT Sans",
+        cframe = CFrame.new(-2403.167236, 533.914124, -572.825500),
+    },
+    Outertale = {
+        displayName = "Outertale",
+        bossName = "OuterSans",
+        cframe = CFrame.new(-2383.733398, 533.914124, -578.871338),
+    },
+}
+
+local RESET_RUSH_PORTAL = CFrame.new(2568.133789, 279.970581, 131.539795)
+local FURTHER_SANS_POS = CFrame.new(-2473.444092, 763.414124, -587.970825)
+
+--==================================================
+-- STATE
+--==================================================
+
+local running = false
+local autoHealEnabled = true
+local useSlot5Enabled = true
+local useSlot2Enabled = true
+local healing = false
+local healReady = true
+local nextHealAt = 0
+local actionBusy = false
+local sessionResets = 0
+local lastKnownReset = nil
+
+--==================================================
+-- CLEANUP OLD GUI
+--==================================================
+
+pcall(function()
+    for _, parent in ipairs({ player:FindFirstChild("PlayerGui"), game:GetService("CoreGui") }) do
+        if parent then
+            local old = parent:FindFirstChild("UnwaveringAutoResetGui")
+            if old then
+                old:Destroy()
+            end
+        end
+    end
+end)
+
+--==================================================
+-- HELPERS
+--==================================================
+
+local function getLeaderstat(name)
+    local ls = player:FindFirstChild("leaderstats")
+    local val = ls and ls:FindFirstChild(name)
+    return val and tonumber(val.Value) or 0
+end
+
+local function getLevel()
+    return getLeaderstat("LV")
+end
+
+local function getTP()
+    return getLeaderstat("TP")
+end
+
+local function getResetCount()
+    return getLeaderstat("Reset")
+end
+
+local function getCharParts()
+    local char = player.Character
+    if not char then
+        return nil, nil, nil
+    end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum or hum.Health <= 0 then
+        return nil, nil, nil
+    end
+    return char, hrp, hum
+end
+
+local function waitForLivingChar()
+    while running do
+        local char, hrp, hum = getCharParts()
+        if char and hrp and hum then
+            return char, hrp, hum
+        end
+        task.wait(0.25)
+    end
+    return nil, nil, nil
+end
+
+local function teleportTo(cf)
+    local _, hrp = getCharParts()
+    if hrp then
+        hrp.CFrame = cf
+        hrp.AssemblyLinearVelocity = Vector3.zero
+    end
+end
+
+local function pressKey(keyCode)
+    pcall(function()
+        VIM:SendKeyEvent(true, keyCode, false, game)
+        task.wait(0.05)
+        VIM:SendKeyEvent(false, keyCode, false, game)
+    end)
+end
+
+local function centerClick()
+    pcall(function()
+        local cam = workspace.CurrentCamera
+        if not cam then
+            return
+        end
+        local vp = cam.ViewportSize
+        local x, y = vp.X / 2, vp.Y / 2
+        VIM:SendMouseButtonEvent(x, y, 0, true, game, 1)
+        task.wait(0.03)
+        VIM:SendMouseButtonEvent(x, y, 0, false, game, 1)
+    end)
+end
+
+local function activateCurrentTool()
+    local char = player.Character
+    if char then
+        local tool = char:FindFirstChildOfClass("Tool")
+        if tool then
+            pcall(function()
+                tool:Activate()
+            end)
+        end
+    end
+    centerClick()
+end
+
+local function equipSlot1()
+    local c=player.Character
+    local t=c and c:FindFirstChildOfClass("Tool")
+    local slot=t and t:FindFirstChild("Hotbar")
+    if slot and tonumber(slot.Value)==1 then return end
+    pressKey(Enum.KeyCode.One)
+end
+
+local function useSlot5Special()
+    if not useSlot5Enabled then
+        return
+    end
+    pressKey(Enum.KeyCode.Five)
+    task.wait(0.2)
+    activateCurrentTool()
+    task.wait(0.8)
+    equipSlot1()
+end
+
+local function useSlot2Weapon()
+    if not useSlot2Enabled or healing then
+        return
+    end
+    pressKey(Enum.KeyCode.Two)
+    task.wait(0.15)
+    activateCurrentTool()
+    task.wait(0.2)
+    equipSlot1()
+end
+
+--==================================================
+-- AUTO HEAL (SLOT 3)
+--==================================================
+
+local function getHealthPercent()
+    local result = nil
+    pcall(function()
+        local hpDigits = player.PlayerGui.PlayerMain.Dark.StatHUD.Health.Digits
+        if hpDigits and hpDigits:IsA("TextLabel") then
+            local curStr, maxStr = hpDigits.Text:match("(%d+)[%s/]+(%d+)")
+            local cur, max = tonumber(curStr), tonumber(maxStr)
+            if cur and max and max > 0 then
+                result = (cur / max) * 100
+            end
+        end
+    end)
+    if result then
+        return result
+    end
+    local _, _, hum = getCharParts()
+    if hum and hum.MaxHealth > 0 then
+        return (hum.Health / hum.MaxHealth) * 100
+    end
+    return nil
+end
+
+local function doHeal()
+    if healing or actionBusy or not running then return false end
+    local found=false
+    for _,container in pairs({player.Character,player:FindFirstChild("Backpack")}) do
+        for _,tool in ipairs(container:GetChildren()) do
+            local slot=tool:IsA("Tool") and tool:FindFirstChild("Hotbar")
+            if slot and tonumber(slot.Value)==3 and tool.Name=="X Soul" then found=true end
+        end
+    end
+    if not found then return false end
+    healing=true
+    local activated=false
+    local ok,err=pcall(function()
+        pressKey(Enum.KeyCode.Three)
+        local untilAt=os.clock()+0.8
+        repeat
+            local c=player.Character
+            local t=c and c:FindFirstChildOfClass("Tool")
+            if t and t.Name=="X Soul" then
+                activateCurrentTool()
+                activated=true
+                break
+            end
+            task.wait(0.03)
+        until not running or os.clock()>untilAt
+        task.wait(0.3)
+        if running then equipSlot1() end
+    end)
+    healing=false
+    if not ok then warn("[Heal] "..tostring(err)) end
+    if activated then
+        nextHealAt=os.clock()+120
+        print("[Heal] X Soul activated")
+    end
+    return activated
+end
+
+task.spawn(function()
+    while true do
+        task.wait(0.2)
+        if running and autoHealEnabled then
+            local hp = getHealthPercent()
+            if hp then
+                if hp > HEAL_THRESHOLD_PERCENT then
+                    healReady = true
+                elseif hp <= HEAL_THRESHOLD_PERCENT and os.clock() >= nextHealAt and not healing and not actionBusy then
+                    healReady = false
+                    doHeal()
+                end
+            end
+        else
+            healReady = true
+        end
+    end
+end)
+
+-- Hub ile paylasilan durum
+local toggleBtn={Text="BASLAT (OFF)"}
+local function setStatus(msg)
+    hubStatus("Auto Reset: "..msg)
+end
+--==================================================
+-- PHASE 1: LV < 305 (XP CAPSULE L)
+--==================================================
+
+local function getXpCapsuleLCount()
+    local ing = player:FindFirstChild("Ingredients")
+    local cap = ing and ing:FindFirstChild("XP Capsule L")
+    return cap and tonumber(cap.Value) or 0
+end
+
+local function craftXpCapsuleL()
+    local ok = pcall(function()
+        ReplicatedStorage.GameRemotes.Craft:FireServer("XP Capsule L", "Book of Experience")
+    end)
+    return ok
+end
+
+local function clickDialogueOption(optionText)
+    local pg = player:FindFirstChild("PlayerGui")
+    local dlg = pg and pg:FindFirstChild("Dialogue")
+    local cg = dlg and dlg:FindFirstChild("CanvasGroup")
+    local fOpts = cg and cg:FindFirstChild("fOpts")
+    if not fOpts then
+        return false
+    end
+
+    for _, btn in ipairs(fOpts:GetChildren()) do
+        if btn:IsA("TextButton") and btn.Visible and btn.Text == optionText then
+            if typeof(firesignal) == "function" then
+                pcall(function()
+                    firesignal(btn.MouseButton1Click)
+                end)
+            else
+                local pos = btn.AbsolutePosition + (btn.AbsoluteSize / 2)
+                VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, true, game, 1)
+                task.wait(0.04)
+                VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, false, game, 1)
+            end
+            return true
+        end
+    end
+    return false
+end
+
+local function useXpCapsuleLAtNpc()
+    local furtherSans = workspace:FindFirstChild("QuestNPC") and workspace.QuestNPC:FindFirstChild("FurtherSans")
+    local questP = furtherSans and furtherSans:FindFirstChild("QuestP")
+    local proxP = questP and questP:FindFirstChild("ProxP")
+    local remote = questP and questP:FindFirstChild("RemoteEvent")
+    local quests = questP and questP:FindFirstChild("Quests")
+    local dbox5 = quests and quests:FindFirstChild("DBox5")
+
+    local targetCf = FURTHER_SANS_POS
+    if furtherSans and furtherSans:FindFirstChild("Head") then
+        targetCf = furtherSans.Head.CFrame * CFrame.new(0, 0, 4)
+    end
+    teleportTo(targetCf)
+    task.wait(0.35)
+
+    -- Trigger ProximityPrompt and walk through dialogue UI
+    if proxP and typeof(fireproximityprompt) == "function" then
+        pcall(function()
+            fireproximityprompt(proxP)
+        end)
+    else
+        pressKey(Enum.KeyCode.E)
+    end
+
+    local started = tick()
+    local clickedAbout = false
+    local clickedBreak = false
+
+    while running and tick() - started < 8 do
+        local pg = player:FindFirstChild("PlayerGui")
+        local dlg = pg and pg:FindFirstChild("Dialogue")
+        local cg = dlg and dlg:FindFirstChild("CanvasGroup")
+
+        if cg and cg.Visible then
+            if not clickedAbout and clickDialogueOption("About XP Capsules") then
+                clickedAbout = true
+                task.wait(0.4)
+            elseif clickedAbout and not clickedBreak and clickDialogueOption("Break Capsule L") then
+                clickedBreak = true
+                task.wait(0.8)
+                break
+            else
+                -- Advance text
+                centerClick()
+                task.wait(0.2)
+            end
+        else
+            task.wait(0.2)
+        end
+    end
+
+    -- Fallback: direct RemoteEvent if UI dialogue didn't complete
+    if not clickedBreak and remote and dbox5 then
+        pcall(function()
+            remote:FireServer(dbox5, "Text33")
+        end)
+        task.wait(0.5)
+    end
+
+    -- Close any lingering dialogue click
+    task.wait(0.4)
+    centerClick()
+end
+
+local function runXpCapsulePhase()
+    while running and getLevel() < XP_PHASE_TARGET_LV do
+        waitForLivingChar()
+        if not running then
+            return
+        end
+
+        if getXpCapsuleLCount() < 1 then
+            local ing=player:FindFirstChild("Ingredients")
+            local iro=ing and ing:FindFirstChild("Irozinc")
+            if getLeaderstat("Gold")<500000 or not iro or tonumber(iro.Value)<1 then
+                running=false
+                toggleBtn.Text="BASLAT (OFF)"
+                setStatus("Craft icin Gold / Irozinc yetersiz. Durduruldu.")
+                return
+            end
+            setStatus("XP Capsule L craftlaniyor...")
+            craftXpCapsuleL()
+            task.wait(0.5)
+        end
+
+        if getXpCapsuleLCount() >= 1 then
+            setStatus(string.format("XP NPC'de Capsule L kullaniliyor (LV: %d/305)", getLevel()))
+            useXpCapsuleLAtNpc()
+            task.wait(0.6)
+        else
+            setStatus("XP Capsule L craftlanamadi, tekrar deneniyor...")
+            task.wait(1.5)
+        end
+    end
+end
+
+--==================================================
+-- BOSS DETECTION & COMBAT
+--==================================================
+
+local function getBossRoot(model)
+    return model:FindFirstChild("HumanoidRootPart")
+        or model:FindFirstChild("Torso")
+        or model:FindFirstChild("UpperTorso")
+        or model:FindFirstChild("Head")
+        or model:FindFirstChildWhichIsA("BasePart")
+end
+
+local function isBossAlive(model)
+    if not model or not model.Parent then
+        return false
+    end
+    local hum = model:FindFirstChildOfClass("Humanoid")
+    if hum then
+        return hum.Health > 0
+    end
+    return true
+end
+
+local function findBossInActiveBosses(bossName, prefixMatch)
+    local active = workspace:FindFirstChild("ActiveBosses")
+    if not active then
+        return nil
+    end
+
+    for _, slot in ipairs(active:GetChildren()) do
+        local bossesFolder = slot:FindFirstChild("Bosses")
+        if bossesFolder then
+            for _, desc in ipairs(bossesFolder:GetDescendants()) do
+                if desc:IsA("Model") then
+                    local matched = prefixMatch
+                        and desc.Name:sub(1, #bossName) == bossName
+                        or (desc.Name == bossName)
+                    if matched and isBossAlive(desc) then
+                        return desc
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function findOffHeadSlot()
+    local active = workspace:FindFirstChild("ActiveBosses")
+    if not active then
+        return nil
+    end
+    for _, slot in ipairs(active:GetChildren()) do
+        local bossesFolder = slot:FindFirstChild("Bosses")
+        if bossesFolder then
+            for _, desc in ipairs(bossesFolder:GetDescendants()) do
+                if desc:IsA("Model") and desc.Name == "OOF Head" then
+                    return slot
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function stickToBossAndFight(bossModel, statusPrefix, stopCheckFn)
+    useSlot5Special()
+    equipSlot1()
+
+    local lastSecondUse = tick()
+    local lastAttack = 0
+
+    while running and isBossAlive(bossModel) do
+        if stopCheckFn and stopCheckFn() then
+            return
+        end
+
+        local _, hrp = getCharParts()
+        local bossRoot = getBossRoot(bossModel)
+
+        if hrp and bossRoot then
+            local targetPos = (bossRoot.CFrame * CFrame.new(0, 0, ATTACK_DISTANCE)).Position
+            hrp.CFrame = CFrame.lookAt(targetPos, bossRoot.Position)
+            hrp.AssemblyLinearVelocity = Vector3.zero
+        end
+
+        local hasForceField = bossModel:FindFirstChildOfClass("ForceField") ~= nil
+        if not healing then
+            if (tick() - lastSecondUse >= SECOND_WEAPON_INTERVAL) or (hasForceField and tick() - lastSecondUse >= 3) then
+                lastSecondUse = tick()
+                useSlot2Weapon()
+            end
+
+            if tick() - lastAttack >= 0.10 then
+                lastAttack = tick()
+                activateCurrentTool()
+            end
+        end
+
+        local hum = bossModel:FindFirstChildOfClass("Humanoid")
+        if hum then
+            setStatus(string.format("%s | HP: %.0f", statusPrefix, hum.Health))
+        else
+            setStatus(statusPrefix)
+        end
+
+        task.wait(0.05)
+    end
+end
+
+--==================================================
+-- PHASE 2: LV 305 -> 6000 (BOSS FARM)
+--==================================================
+
+local function getBossKeyForLevel(lv)
+    if lv >= 5500 then
+        return "Outertale"
+    elseif lv >= 4900 then
+        return "Hyperdust"
+    elseif lv >= 3985 then
+        return "Bob"
+    elseif lv >= 3250 then
+        return "OffHead"
+    elseif lv >= 1600 then
+        return "Undyne"
+    elseif lv >= 305 then
+        return "Susportal"
+    end
+    return nil
+end
+
+local function runBossFarmPhase()
+    while running and getLevel() >= XP_PHASE_TARGET_LV and getLevel() < TARGET_RESET_LV do
+        waitForLivingChar()
+        if not running then
+            return
+        end
+
+        local lv = getLevel()
+        local key = getBossKeyForLevel(lv)
+        if not key then
+            break
+        end
+
+        local cfg = PORTALS[key]
+        local boss = findBossInActiveBosses(cfg.bossName, false)
+
+        if not boss then
+            setStatus(cfg.displayName .. " portalina gidiliyor...")
+            teleportTo(cfg.cframe)
+            task.wait(0.25)
+            pressKey(Enum.KeyCode.W)
+            task.wait(0.3)
+
+            -- Wait 6s for shield + boss spawn
+            local waitStart = tick()
+            while running and tick() - waitStart < 15 do
+                boss = findBossInActiveBosses(cfg.bossName, false)
+                if boss then
+                    break
+                end
+                setStatus(cfg.displayName .. " bekleniyor...")
+                task.wait(0.4)
+            end
+        end
+
+        if boss and running then
+            -- Wait initial shield (~5.5s) if just spawned
+            task.wait(5.5)
+            if cfg.offHeadDeathBySlot then
+                local slot = findOffHeadSlot()
+                stickToBossAndFight(boss, cfg.displayName, function()
+                    return slot ~= nil and not slot:FindFirstChild("Bosses")
+                end)
+            else
+                stickToBossAndFight(boss, cfg.displayName, function()
+                    return getLevel() >= TARGET_RESET_LV
+                end)
+            end
+            setStatus(cfg.displayName .. " kesildi!")
+            task.wait(1.5)
+        end
+    end
+end
+
+--==================================================
+-- PHASE 3: LV >= 6000 & TP >= 70 (RESET BOSS RUSH)
+--==================================================
+
+local function findNearestBossInActiveBosses(fromPos)
+    local active = workspace:FindFirstChild("ActiveBosses")
+    if not active then
+        return nil
+    end
+
+    local closest, closestDist = nil, math.huge
+    for _, slot in ipairs(active:GetChildren()) do
+        local bossesFolder = slot:FindFirstChild("Bosses")
+        if bossesFolder then
+            for _, desc in ipairs(bossesFolder:GetDescendants()) do
+                if desc:IsA("Model") and desc.Name ~= "Dummy" and isBossAlive(desc) then
+                    local root = getBossRoot(desc)
+                    if root then
+                        local d = (root.Position - fromPos).Magnitude
+                        if d < closestDist and d < 350 then
+                            closest = desc
+                            closestDist = d
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return closest
+end
+
+local evadeDuringIntermission
+local function runResetBossRushPhase()
+    local startReset = getResetCount()
+    setStatus("Reset Boss Rush portalina gidiliyor...")
+
+    waitForLivingChar()
+    if not running then
+        return
+    end
+
+    teleportTo(RESET_RUSH_PORTAL)
+    task.wait(0.3)
+    pressKey(Enum.KeyCode.W)
+    task.wait(2.5)
+
+    local rushStart = tick()
+    local lastBossName, lastBossAt = nil, 0
+    local usedInitialSlot5 = false
+
+    while running do
+        if getResetCount() > startReset or getLevel() < XP_PHASE_TARGET_LV then
+            sessionResets += 1
+            setStatus("RESET BASARILI! Yeni donguye geciliyor...")
+            task.wait(2.5)
+            return
+        end
+
+        local _, currentRoot = getCharParts()
+        if not currentRoot then
+            waitForLivingChar()
+            return
+        end
+        local _, hrp = waitForLivingChar()
+        if not running or not hrp then
+            return
+        end
+
+        local boss = findNearestBossInActiveBosses(hrp.Position)
+        if boss then
+
+            stickToBossAndFight(boss, "Reset Rush: " .. boss.Name, function()
+                return getResetCount() > startReset or getLevel() < XP_PHASE_TARGET_LV
+            end)
+            task.wait(0.5)
+        else
+            -- Either waiting for next boss wave or in X Gaster hand dodge phase
+            setStatus("Reset Rush: Sonraki dalga / Special Attack bekleniyor...")
+            if tick() - rushStart > 600 then
+                setStatus("Reset Rush zaman asimi, tekrar deneniyor...")
+                return
+            end
+            if evadeDuringIntermission then evadeDuringIntermission(lastBossName=="Boss9" and os.clock()-lastBossAt<10) end
+            task.wait(0.04)
+        end
+    end
+end
+
+--==================================================
+
+-- Reset Rush: sadece Boss1..Boss9 hedefleri.
+local oldFind = findBossInActiveBosses
+findBossInActiveBosses = function(name, prefix)
+    local _,r = getCharParts()
+    local a = workspace:FindFirstChild("ActiveBosses")
+    if not r or not a then return nil end
+    local best,dist = nil,200
+    for _,slot in ipairs(a:GetChildren()) do
+        local folder = slot:FindFirstChild("Bosses")
+        if folder then
+            for _,m in ipairs(folder:GetDescendants()) do
+                if m:IsA("Model") and (m.Name==name or (prefix and m.Name:sub(1,#name)==name)) then
+                    local h=m:FindFirstChildOfClass("Humanoid")
+                    local q=h and h.Health>0 and getBossRoot(m)
+                    local d=q and (q.Position-r.Position).Magnitude
+                    if d and d<dist then best,dist=m,d end
+                end
+            end
+        end
+    end
+    return best
+end
+findNearestBossInActiveBosses = function(pos)
+    local a=workspace:FindFirstChild("ActiveBosses")
+    local best,dist=nil,200
+    for _,slot in ipairs(a and a:GetChildren() or {}) do
+        local folder=slot:FindFirstChild("Bosses")
+        if folder then
+            for _,h in ipairs(folder:GetDescendants()) do
+                if h:IsA("Humanoid") and h.Name=="Enemy" and h.Health>0
+                    and h.Parent:IsA("Model") and h.Parent.Name:match("^Boss[1-9]$") then
+                    local q=getBossRoot(h.Parent)
+                    local d=q and (q.Position-pos).Magnitude
+                    if d and d<dist then best,dist=h.Parent,d end
+                end
+            end
+        end
+    end
+    return best
+end
+
+local debris = {}
+local function registerDebris(v)
+    local folder=workspace:FindFirstChild("DebrisHolder")
+    if folder and v:IsA("BasePart") and v:IsDescendantOf(folder) then
+        debris[v]={pos=v.Position,t=os.clock(),born=os.clock(),vel=Vector3.zero}
+    end
+end
+local df=workspace:FindFirstChild("DebrisHolder")
+if df then for _,v in ipairs(df:GetDescendants()) do registerDebris(v) end end
+workspace.DescendantAdded:Connect(registerDebris)
+local function boxDist(p,v)
+    local q=p.CFrame:PointToObjectSpace(v)
+    local h=p.Size*0.5
+    return (q-Vector3.new(math.clamp(q.X,-h.X,h.X),math.clamp(q.Y,-h.Y,h.Y),math.clamp(q.Z,-h.Z,h.Z))).Magnitude
+end
+local function friendlyEffect(part)
+    local a=part
+    while a and a~=workspace do
+        local owner=a:FindFirstChild("vPlayer")
+        if owner and owner:IsA("ObjectValue") and owner.Value then
+            local v=owner.Value
+            if v==player or v==player.Character or v:IsDescendantOf(player) then return true end
+            if player.Character and v:IsDescendantOf(player.Character) then return true end
+            return false
+        end
+        a=a.Parent
+    end
+    -- Bu iki yerel efekt bazen sahip etiketi olmadan olusturuluyor.
+    local n=part.Name:lower()
+    return n=="thevoid" or n=="meleeslash"
+end
+local function sampleThreats(pos)
+    local now=os.clock()
+    local list={}
+    for part,info in pairs(debris) do
+        if not part.Parent then debris[part]=nil
+        else
+            local dt=now-info.t
+            local vel=part.AssemblyLinearVelocity
+            if dt>0.001 and dt<0.3 then
+                local measured=(part.Position-info.pos)/dt
+                if measured.Magnitude>vel.Magnitude then vel=measured end
+            end
+            info.pos,info.t=part.Position,now
+            if vel.Magnitude>1500 then vel=Vector3.zero end
+            if not friendlyEffect(part) and boxDist(part,pos)<250 and (vel.Magnitude>1 or now-info.born<1.5) then table.insert(list,{part=part,vel=vel}) end
+        end
+    end
+    return list
+end
+local function threatScore(list,pos)
+    local score=0
+    for _,v in ipairs(list) do
+        for _,t in ipairs({0,0.1,0.2,0.35,0.5,0.7}) do
+            local d=boxDist(v.part,pos-v.vel*t)
+            if d<12 then score=score+(12-d)*(1-t) end
+        end
+    end
+    return score
+end
+local lastIntermissionBlink=0
+evadeDuringIntermission=function(force)
+    local _,r=getCharParts()
+    if not r then return end
+    local now=os.clock()
+    local list=sampleThreats(r.Position)
+    local danger=threatScore(list,r.Position)
+    if (danger<=0 and not force) or now-lastIntermissionBlink<0.45 then return end
+    local rp=RaycastParams.new()
+    rp.FilterType=Enum.RaycastFilterType.Exclude
+    rp.FilterDescendantsInstances={player.Character,workspace:FindFirstChild("DebrisHolder")}
+    rp.RespectCanCollide=true
+    local best,score=nil,force and math.huge or danger
+    for i=0,15 do
+        local a=i*math.pi*2/16
+        local p=r.Position+Vector3.new(math.cos(a),0,math.sin(a))*75
+        local floor=workspace:Raycast(p+Vector3.new(0,8,0),Vector3.new(0,-30,0),rp)
+        if floor and math.abs(floor.Position.Y+3-r.Position.Y)<8 then
+            local dest=Vector3.new(p.X,floor.Position.Y+3,p.Z)
+            local sc=threatScore(list,dest)
+            if sc<score and not workspace:Raycast(dest,Vector3.new(0,3,0),rp) then best,score=dest,sc end
+        end
+    end
+    if best then
+        r.CFrame=CFrame.new(best)*r.CFrame.Rotation
+        r.AssemblyLinearVelocity=Vector3.zero
+        lastIntermissionBlink=now
+    end
+end
+local nextSecondAt=0
+local originalFight=stickToBossAndFight
+stickToBossAndFight = function(boss,prefix,stopCheck)
+    local _,hrp=getCharParts()
+    if not hrp then return end
+    local root=getBossRoot(boss)
+    if not root then return end
+    local busy=false
+    local alive=true
+    local lastBlink=-10
+    local lastReturn=-10
+    local lastDamage=-10
+    local _,_,initialHum=getCharParts()
+    local lastHp=initialHum and initialHum.Health or 0
+    local corePending=true
+    local attackCount=0
+    local attackState="slot bekleniyor"
+    local previousBossHp=nil
+    local lastHpChange=0
+    local function valid()
+        return alive and running and isBossAlive(boss) and (not stopCheck or not stopCheck())
+    end
+    local function aim()
+        local _,r=getCharParts()
+        local q=boss.Parent and getBossRoot(boss)
+        local cam=workspace.CurrentCamera
+        if r and q and cam then
+            local flat=Vector3.new(q.Position.X,r.Position.Y,q.Position.Z)
+            if (flat-r.Position).Magnitude>0.01 then r.CFrame=CFrame.lookAt(r.Position,flat) end
+            cam.CFrame=CFrame.lookAt(cam.CFrame.Position,q.Position)
+        end
+    end
+    if nextSecondAt==0 then nextSecondAt=os.clock()+20 end
+    local function nearBoss()
+        local _,r=getCharParts()
+        local q=boss.Parent and getBossRoot(boss)
+        return valid() and r and q and (q.Position-r.Position).Magnitude<=5.5
+    end
+    local keyFor={[1]=Enum.KeyCode.One,[2]=Enum.KeyCode.Two,[5]=Enum.KeyCode.Five}
+    local function selectVerified(n)
+        local function selected()
+            local c=player.Character
+            local t=c and c:FindFirstChildOfClass("Tool")
+            local h=t and t:FindFirstChild("Hotbar")
+            return h and tonumber(h.Value)==n
+        end
+        if selected() then return true end
+        pressKey(keyFor[n])
+        local deadline=os.clock()+0.8
+        repeat
+            if selected() then return true end
+            task.wait(0.03)
+        until not valid() or os.clock()>deadline
+        -- Tus algilanmazsa mevcut Backpack aracini kuşanmayi dene.
+        local c,h=getCharParts()
+        local hum=c and c:FindFirstChildOfClass("Humanoid")
+        local pack=player:FindFirstChild("Backpack")
+        if hum and pack and valid() then
+            for _,t in ipairs(pack:GetChildren()) do
+                local slot=t:IsA("Tool") and t:FindFirstChild("Hotbar")
+                if slot and tonumber(slot.Value)==n then hum:EquipTool(t) break end
+            end
+            task.wait(0.15)
+        end
+        return selected() and true or false
+    end
+    -- Slot 1 tiklamasi, hareket dongusunden bagimsiz calisir.
+    task.spawn(function()
+        while valid() do
+            if not healing and not busy then
+                busy=true
+                actionBusy=true
+                local ok,err=pcall(function()
+                    local n=1
+                    if nearBoss() and corePending and useSlot5Enabled then
+                        n=5
+                    elseif nearBoss() and useSlot2Enabled and os.clock()>=nextSecondAt then
+                        n=2
+                    end
+                    if selectVerified(n) and valid() and not healing then
+                        if n==5 then
+                            if nearBoss() then
+                                aim()
+                                activateCurrentTool()
+                                corePending=false
+                                task.wait(0.8)
+                            end
+                        else
+                            if nearBoss() then aim() end
+                            centerClick()
+                            attackCount=attackCount+1
+                            attackState="slot "..n.." tik "..attackCount
+                            if n==2 then
+                                nextSecondAt=os.clock()+20
+                                task.wait(0.2)
+                            end
+                        end
+                    else
+                        attackState="slot "..n.." secilemedi"
+                    end
+                    if n~=1 and valid() and not healing then selectVerified(1) end
+                end)
+                busy=false
+                actionBusy=false
+                if not ok then warn("[Reset] "..tostring(err)) end
+            end
+            task.wait(0.1)
+        end
+    end)
+    while valid() do
+        local _,r=getCharParts()
+        root=boss.Parent and getBossRoot(boss)
+        if not r or not root then break end
+        local now=os.clock()
+        local pos=r.Position
+        local list=sampleThreats(pos)
+        local danger=threatScore(list,pos)
+        local _,_,hum=getCharParts()
+        if hum then
+            if hum.Health<lastHp then lastDamage=now end
+            lastHp=hum.Health
+        end
+        local damagedRecently=now-lastDamage<0.3
+        local rp=RaycastParams.new()
+        rp.FilterType=Enum.RaycastFilterType.Exclude
+        rp.FilterDescendantsInstances={player.Character,boss,workspace:FindFirstChild("DebrisHolder")}
+        rp.RespectCanCollide=true
+        local function landing(x,baseY)
+            local floor=workspace:Raycast(Vector3.new(x.X,baseY+8,x.Z),Vector3.new(0,-30,0),rp)
+            if not floor then return nil end
+            local y=floor.Position.Y+3
+            if math.abs(y-baseY)>10 then return nil end
+            local dest=Vector3.new(x.X,y,x.Z)
+            if workspace:Raycast(dest,Vector3.new(0,3,0),rp) then return nil end
+            return dest
+        end
+        if (danger>35 or damagedRecently) and now-lastBlink>=0.12 then
+            local best,score=nil,math.huge
+            for i=0,15 do
+                local a=i*math.pi*2/16
+                for _,radius in ipairs({90,125}) do
+                    local dest=landing(pos+Vector3.new(math.cos(a),0,math.sin(a))*radius,pos.Y)
+                    if dest then
+                        local sc=threatScore(list,dest)+(dest-root.Position).Magnitude*0.005
+                        if sc<score then best,score=dest,sc end
+                    end
+                end
+            end
+            if best and (threatScore(list,best)<danger or (damagedRecently and now-lastBlink>0.6)) then
+                r.CFrame=CFrame.new(best)*r.CFrame.Rotation
+                r.AssemblyLinearVelocity=Vector3.zero
+                lastBlink=now
+            end
+        elseif (pos-root.Position).Magnitude>4 and danger<=35 and not damagedRecently and now-lastBlink>=0.35 and now-lastReturn>=0.3 then
+            local off=Vector3.new(pos.X-root.Position.X,0,pos.Z-root.Position.Z)
+            if off.Magnitude<0.1 then off=Vector3.new(1,0,0) end
+            local dest=landing(root.Position+off.Unit*2,root.Position.Y)
+            if dest and threatScore(list,dest)<=35 then
+                r.CFrame=CFrame.lookAt(dest,Vector3.new(root.Position.X,dest.Y,root.Position.Z))
+                r.AssemblyLinearVelocity=Vector3.zero
+                lastReturn=now
+            end
+        end
+        local bh=boss:FindFirstChildOfClass("Humanoid")
+        if bh then
+            if previousBossHp and bh.Health<previousBossHp then lastHpChange=now end
+            previousBossHp=bh.Health
+        end
+        local hitState=lastHpChange>0 and "HP dustu" or "HP dususu yok"
+        setStatus(prefix.." | "..attackState.." | "..string.format("%.1f",(pos-root.Position).Magnitude).." st | "..hitState)
+        task.wait(0.04)
+    end
+    alive=false
+end
+
+-- MAIN LOOP
+--==================================================
+
+task.spawn(function()
+    while true do
+        if running then
+            local lv = getLevel()
+            local tp = getTP()
+
+            if lv < XP_PHASE_TARGET_LV then
+                runXpCapsulePhase()
+            elseif lv < TARGET_RESET_LV then
+                runBossFarmPhase()
+            elseif tp >= TARGET_RESET_TP then
+                runResetBossRushPhase()
+            else
+                setStatus(string.format("TP yetersiz (%d/%d), bekleniyor...", tp, TARGET_RESET_TP))
+                task.wait(2)
+            end
+        else
+            task.wait(0.25)
+        end
+    end
+end)
+
+return {
+    isRunning=function() return running end,
+    set=function(on)
+        running=on == true
+        if running then
+            lastKnownReset=getResetCount()
+            setStatus("Baslatiliyor...")
+        else
+            setStatus("Durduruldu")
+        end
+    end
+}
+
+end
+local resetModule=initializeIntegratedReset()
+local resetToggle=toggleCard(bossGrid,"AUTO RESET","XP Capsule / farm / Reset Rush",{
+    LayoutOrder=#bossOrder+2
+})
+bossGrid.Size=UDim2.new(1,0,0,244)
+stopIntegratedReset=function()
+    if resetModule.isRunning() then
+        resetModule.set(false)
+        resetToggle.set(false)
+        task.wait(1.1)
+    end
+end
+resetToggle.button.MouseButton1Click:Connect(function()
+    if resetModule.isRunning() then
+        stopIntegratedReset()
+    else
+        autoLevel=false
+        setAutoLevelState(false)
+        stopFarm("Auto Reset starting")
+        task.wait(1.1)
+        resetModule.set(true)
+        resetToggle.set(true)
+    end
+end)
+task.spawn(function()
+    while screenGui.Parent do
+        resetToggle.set(resetModule.isRunning())
+        task.wait(1)
+    end
+    resetModule.set(false)
+end)
 
 end -- MODERN GUI sonu
 
