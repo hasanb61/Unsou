@@ -217,7 +217,9 @@ end
 -- LOG + RESET ISTATISTIGI
 --==================================================
 
-local Log = {lines = {}, history = {}, kills = 0, startedAt = nil, full = false, dirty = true}
+local Log = {lines = {}, history = {}, bosses = {}, kills = 0, deaths = 0, capsules = 0,
+    mark = 0, paused = 0, startedAt = nil, full = false, dirty = true,
+    order = {"Susportal", "Undyne Ultra", "Off Head", "Bob", "Hyperdust", "Outertale", "Rush"}}
 
 do
     local function stat(name)
@@ -225,17 +227,27 @@ do
         local value = stats and stats:FindFirstChild(name)
         return value and tonumber(value.Value) or 0
     end
+    Log.stat = stat
 
     function Log.duration(seconds)
         seconds = math.floor(seconds)
         if seconds >= 3600 then
             return string.format("%d sa %d dk", seconds // 3600, (seconds % 3600) // 60)
+        elseif seconds < 60 then
+            return seconds .. " sn"
         end
         return string.format("%d dk %d sn", seconds // 60, seconds % 60)
     end
 
-    function Log.add(text)
-        table.insert(Log.lines, 1, os.date("%H:%M:%S") .. "  " .. text)
+    function Log.elapsed()
+        return Log.startedAt and (os.clock() - Log.startedAt) or Log.paused
+    end
+
+    function Log.add(text, color)
+        if color then
+            text = '<font color="' .. color .. '">' .. text .. '</font>'
+        end
+        table.insert(Log.lines, 1, '<font color="#6b708a">' .. os.date("%H:%M:%S") .. '</font>  ' .. text)
         Log.lines[151] = nil
         Log.dirty = true
     end
@@ -243,17 +255,59 @@ do
     function Log.slot(n, note)
         local character = player.Character
         local tool = character and character:FindFirstChildOfClass("Tool")
-        Log.add(n .. ((n == 2 or n == 7) and "'ye bastı" or "'e bastı") .. (tool and " (" .. tool.Name .. ")" or "") .. (note or ""))
+        Log.add(n .. ((n == 2 or n == 7) and "'ye bastı" or "'e bastı") .. (tool and " (" .. tool.Name .. ")" or "") .. (note or ""), "#8b90ac")
     end
 
     function Log.kill(name, seconds)
+        Log.add("✔ " .. name .. " öldü" .. (seconds and string.format(" (%d sn)", math.floor(seconds)) or ""), "#34d399")
+        if not Log.startedAt then return end
         Log.kills += 1
-        Log.add(name .. " öldü" .. (seconds and string.format(" (%d sn)", math.floor(seconds)) or ""))
+        local key = string.sub(name, 1, 5) == "Rush " and "Rush" or name
+        local entry = Log.bosses[key] or {n = 0, fight = 0, total = 0}
+        local now = Log.elapsed()
+        entry.n += 1
+        entry.fight += seconds or 0
+        entry.total += math.max(0, now - Log.mark) -- yol + bekleme + fight
+        Log.mark = now
+        Log.bosses[key] = entry
+    end
+
+    function Log.capsule(before, after)
+        Log.add("🧪 XP Capsule L kırdı: LV " .. before .. " → " .. after, "#22d3ee")
+        if Log.startedAt then
+            Log.capsules += 1
+            Log.mark = Log.elapsed()
+        end
+    end
+
+    function Log.bossLine(key)
+        local entry = Log.bosses[key]
+        if not entry or entry.n == 0 then return nil end
+        return string.format("%s  ×%d  •  fight ort. %d sn  •  toplam %s",
+            key, entry.n, math.floor(entry.fight / entry.n + 0.5), Log.duration(entry.total))
     end
 
     local lastReset = nil
     local previous = nil -- son TAM turun suresi
+    local best = nil -- en hizli TAM tur
     local cycle = nil -- yarida kalan tur
+
+    function Log.best() return best end
+    function Log.previous() return previous end
+
+    local function clearTour()
+        Log.bosses, Log.kills, Log.deaths, Log.capsules, Log.mark = {}, 0, 0, 0, 0
+    end
+
+    local function useCycle()
+        Log.bosses = cycle.bosses or {}
+        Log.kills = cycle.kills or 0
+        Log.deaths = cycle.deaths or 0
+        Log.capsules = cycle.capsules or 0
+        Log.mark = cycle.mark or cycle.elapsed or 0
+        Log.paused = cycle.elapsed or 0
+        Log.full = cycle.full
+    end
 
     -- istatistik dosyada durur, script yeniden calisinca geri gelir
     local FILE = "EliteHub_stats_" .. player.Name .. ".json"
@@ -263,20 +317,19 @@ do
             local data = game:GetService("HttpService"):JSONDecode(readfile(FILE))
             Log.history = data.history or {}
             previous = data.previous
+            best = data.best or data.previous
             cycle = data.cycle
+            if cycle then useCycle() end
         end
     end)
-
-    local function snapshot()
-        return {reset = lastReset, elapsed = os.clock() - Log.startedAt, kills = Log.kills, full = Log.full}
-    end
 
     local function save()
         local ok, err = pcall(function()
             if Log.startedAt then
-                cycle = snapshot()
+                cycle = {reset = lastReset, elapsed = Log.elapsed(), full = Log.full, kills = Log.kills,
+                    deaths = Log.deaths, capsules = Log.capsules, bosses = Log.bosses, mark = Log.mark}
             end
-            writefile(FILE, game:GetService("HttpService"):JSONEncode({history = Log.history, previous = previous, cycle = cycle}))
+            writefile(FILE, game:GetService("HttpService"):JSONEncode({history = Log.history, previous = previous, best = best, cycle = cycle}))
         end)
         if not ok then
             warn("[Log kayit] " .. tostring(err))
@@ -286,28 +339,28 @@ do
     function Log.cycleStart()
         lastReset = stat("Reset")
         if cycle and cycle.reset == lastReset then
-            Log.startedAt = os.clock() - cycle.elapsed
-            Log.kills = cycle.kills
-            Log.full = cycle.full
+            useCycle()
+            Log.startedAt = os.clock() - Log.paused
         else
+            clearTour()
             Log.startedAt = os.clock()
-            Log.kills = 0
             Log.full = stat("LV") < 305 -- ortadan baslayan tur "yarim" sayilir
         end
-        Log.add("Auto Reset açıldı (LV " .. stat("LV") .. ")")
+        Log.add("▶ Auto Reset açıldı (LV " .. stat("LV") .. ")", "#8b5cf6")
     end
 
     function Log.cycleStop()
         if Log.startedAt then
             save()
+            Log.paused = Log.elapsed()
             Log.startedAt = nil
-            Log.add("Auto Reset kapandı")
+            Log.add("⏸ Auto Reset kapandı", "#8b5cf6")
         end
     end
 
     local function finishCycle(resetNumber)
-        local seconds = os.clock() - Log.startedAt
-        local line = "Reset " .. resetNumber .. ": " .. Log.duration(seconds) .. ", " .. Log.kills .. " boss"
+        local seconds = Log.elapsed()
+        local line = "Reset " .. resetNumber .. ": " .. Log.duration(seconds) .. ", " .. Log.kills .. " boss, " .. Log.deaths .. " ölüm"
         if not Log.full then
             line ..= " (yarım tur)"
         else
@@ -316,16 +369,24 @@ do
                 line ..= ", öncekinden " .. Log.duration(math.abs(diff)) .. (diff < 0 and " hızlı" or " yavaş")
             end
             previous = seconds
+            if not best or seconds < best then best = seconds end
         end
         table.insert(Log.history, 1, line)
         Log.history[51] = nil
-        Log.add("RESET ATILDI! " .. line)
-        Log.startedAt, Log.kills, Log.full = os.clock(), 0, true
+        Log.add("━━━━━━━━━━━━━━━━", "#fbbf24")
+        for i = #Log.order, 1, -1 do
+            local bossText = Log.bossLine(Log.order[i])
+            if bossText then Log.add("   " .. bossText, "#fbbf24") end
+        end
+        Log.add("🏆 RESET ATILDI! " .. line, "#fbbf24")
+        clearTour()
+        Log.startedAt, Log.full = os.clock(), true
         lastReset = resetNumber
         save()
     end
 
     task.spawn(function()
+        local ticks = 0
         while true do
             task.wait(1)
             if Log.startedAt then
@@ -334,11 +395,31 @@ do
                     finishCycle(now)
                 end
                 lastReset = now
-                if os.clock() % 5 < 1 then
+                ticks += 1
+                if ticks % 5 == 0 then
                     save()
                 end
             end
         end
+    end)
+
+    -- olum sayaci (reset atilinca olan yeniden dogma sayilmaz)
+    local function watch(character)
+        local humanoid = character:WaitForChild("Humanoid", 15)
+        if not humanoid then return end
+        humanoid.Died:Connect(function()
+            if not Log.startedAt then return end
+            local before = stat("Reset")
+            task.wait(2)
+            if Log.startedAt and stat("Reset") == before and stat("LV") > 1 then
+                Log.deaths += 1
+                Log.add("💀 Öldün", "#ff6b6b")
+            end
+        end)
+    end
+    pcall(function()
+        player.CharacterAdded:Connect(watch)
+        if player.Character then task.spawn(watch, player.Character) end
     end)
 end
 
@@ -1456,55 +1537,176 @@ statusLabel = statusBar(pages.farm)
 --==================================================
 
 do
-    local summary = box(pages.log, {Size = UDim2.new(1, 0, 0, 92)})
-    corner(summary, 10)
-    stroke(summary, Theme.border, 0.3)
+    local function makeScroll(parent, top)
+        local scroll = create("ScrollingFrame", {
+            Size = UDim2.new(1, 0, 1, -top),
+            Position = UDim2.new(0, 0, 0, top),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ScrollBarThickness = 3,
+            CanvasSize = UDim2.new(0, 0, 0, 0),
+            AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            Parent = parent
+        })
+        create("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder, Parent = scroll})
+        return scroll
+    end
 
-    local summaryText = label(summary, {
+    local function textBlock(parent, order)
+        return label(parent, {
+            Text = "",
+            RichText = true,
+            TextSize = 10,
+            TextWrapped = true,
+            TextTruncate = Enum.TextTruncate.None,
+            TextYAlignment = Enum.TextYAlignment.Top,
+            Size = UDim2.new(1, -8, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            LayoutOrder = order
+        })
+    end
+
+    local views = {}
+    local buttons = {}
+
+    local function show(name)
+        for key, view in pairs(views) do
+            view.Visible = key == name
+            buttons[key].BackgroundColor3 = key == name and Theme.cardOn or Theme.card
+        end
+    end
+
+    for index, item in ipairs({{"ozet", "📊 Özet"}, {"olay", "📜 Olaylar"}}) do
+        local tab = button(pages.log, {
+            Text = item[2],
+            Size = UDim2.new(0.5, -3, 0, 24),
+            Position = UDim2.new((index - 1) * 0.5, (index - 1) * 3, 0, 0)
+        })
+        corner(tab, 8)
+        buttons[item[1]] = tab
+        views[item[1]] = create("Frame", {
+            Size = UDim2.new(1, 0, 1, -30),
+            Position = UDim2.new(0, 0, 0, 30),
+            BackgroundTransparency = 1,
+            Parent = pages.log
+        })
+        tab.MouseButton1Click:Connect(function() show(item[1]) end)
+    end
+
+    -- OZET: 4 kart
+    local cards = {}
+    for index, item in ipairs({{"time", "BU TUR"}, {"kills", "BOSS"}, {"deaths", "ÖLÜM"}, {"capsules", "CAPSULE"}}) do
+        local card = box(views.ozet, {
+            Size = UDim2.new(0.25, -4, 0, 44),
+            Position = UDim2.new((index - 1) * 0.25, (index > 1) and 2 or 0, 0, 0)
+        })
+        corner(card, 10)
+        stroke(card, Theme.border, 0.4)
+        label(card, {
+            Text = item[2],
+            TextSize = 9,
+            Font = Enum.Font.GothamBold,
+            TextColor3 = Theme.muted,
+            Position = UDim2.new(0, 8, 0, 6),
+            Size = UDim2.new(1, -12, 0, 11)
+        })
+        cards[item[1]] = label(card, {
+            Text = "0",
+            TextSize = 13,
+            Font = Enum.Font.GothamBlack,
+            Position = UDim2.new(0, 8, 0, 21),
+            Size = UDim2.new(1, -10, 0, 17)
+        })
+    end
+
+    -- LV ilerlemesi
+    local progressText = label(views.ozet, {
         Text = "",
         TextSize = 10,
-        TextWrapped = true,
-        TextTruncate = Enum.TextTruncate.None,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextYAlignment = Enum.TextYAlignment.Top,
-        Position = UDim2.new(0, 10, 0, 7),
-        Size = UDim2.new(1, -20, 1, -14)
+        TextColor3 = Theme.muted,
+        Position = UDim2.new(0, 2, 0, 49),
+        Size = UDim2.new(1, -4, 0, 13)
     })
-    summaryText.ClipsDescendants = true
+    local track = box(views.ozet, {Size = UDim2.new(1, 0, 0, 5), Position = UDim2.new(0, 0, 0, 65)})
+    corner(track, 3)
+    local fill = box(track, {Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = Color3.new(1, 1, 1)})
+    corner(fill, 3)
+    accentGradient(fill, 0)
 
-    local scroll = create("ScrollingFrame", {
-        Size = UDim2.new(1, 0, 1, -98),
-        Position = UDim2.new(0, 0, 0, 98),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ScrollBarThickness = 3,
-        CanvasSize = UDim2.new(0, 0, 0, 0),
-        AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        Parent = pages.log
-    })
+    -- boss listesi + resetler
+    local list = makeScroll(views.ozet, 77)
+    local bossRows = {}
+    for index, key in ipairs(Log.order) do
+        local row = box(list, {Size = UDim2.new(1, -8, 0, 34), LayoutOrder = index, Visible = false})
+        corner(row, 8)
+        local name = label(row, {
+            Text = key,
+            TextSize = 11,
+            Font = Enum.Font.GothamBold,
+            Position = UDim2.new(0, 9, 0, 4),
+            Size = UDim2.new(0.6, 0, 0, 14)
+        })
+        local total = label(row, {
+            Text = "",
+            TextSize = 11,
+            TextColor3 = Theme.accent2,
+            TextXAlignment = Enum.TextXAlignment.Right,
+            Position = UDim2.new(0.6, 0, 0, 4),
+            Size = UDim2.new(0.4, -9, 0, 14)
+        })
+        local info = label(row, {
+            Text = "",
+            TextSize = 9,
+            TextColor3 = Theme.muted,
+            Position = UDim2.new(0, 9, 0, 19),
+            Size = UDim2.new(1, -18, 0, 11)
+        })
+        bossRows[key] = {row = row, name = name, total = total, info = info}
+    end
+    local resets = textBlock(list, 50)
 
-    local lines = label(scroll, {
-        Text = "",
-        TextSize = 10,
-        TextWrapped = true,
-        TextTruncate = Enum.TextTruncate.None,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextYAlignment = Enum.TextYAlignment.Top,
-        Size = UDim2.new(1, -8, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y
-    })
+    -- OLAYLAR
+    local lines = textBlock(makeScroll(views.olay, 0), 1)
+
+    show("ozet")
 
     task.spawn(function()
         while screenGui.Parent do
-            local head = "Auto Reset kapalı"
-            if Log.startedAt then
-                head = "Bu tur: " .. Log.duration(os.clock() - Log.startedAt) .. ", " .. Log.kills .. " boss"
+            cards.time.Text = Log.duration(Log.elapsed())
+            cards.kills.Text = tostring(Log.kills)
+            cards.deaths.Text = tostring(Log.deaths)
+            cards.capsules.Text = tostring(Log.capsules)
+
+            local level, tp = Log.stat("LV"), Log.stat("TP")
+            local text = "LV " .. level .. " / 6000  •  TP " .. tp .. " / 70"
+            if not Log.startedAt then
+                text ..= "  •  duraklatıldı"
             end
-            local rows = {head}
-            for i = 1, math.min(5, #Log.history) do
-                table.insert(rows, Log.history[i])
+            progressText.Text = text
+            fill.Size = UDim2.new(math.clamp(level / 6000, 0, 1), 0, 1, 0)
+
+            for key, widget in pairs(bossRows) do
+                local entry = Log.bosses[key]
+                widget.row.Visible = entry ~= nil and entry.n > 0
+                if widget.row.Visible then
+                    widget.name.Text = key .. "  ×" .. entry.n
+                    widget.total.Text = Log.duration(entry.total)
+                    widget.info.Text = "fight ortalaması " .. math.floor(entry.fight / entry.n + 0.5) .. " sn"
+                end
             end
-            summaryText.Text = table.concat(rows, "\n")
+
+            local rows = {}
+            local best = Log.best()
+            if best then
+                table.insert(rows, '<font color="#fbbf24">⚡ En hızlı reset: ' .. Log.duration(best) .. '</font>')
+            end
+            if #Log.history > 0 then
+                table.insert(rows, '<font color="#8b90ac">SON RESETLER</font>')
+                for i = 1, math.min(8, #Log.history) do
+                    table.insert(rows, Log.history[i])
+                end
+            end
+            resets.Text = table.concat(rows, "\n")
 
             if Log.dirty then
                 Log.dirty = false
@@ -2789,51 +2991,41 @@ task.spawn(function()
     end
 end)
 
--- Respawn/reset events close together share a single buff activation.
-local buffPending=false
-local buffAt=0
-local buffCharacter=nil
-local buffReset=nil
-local function requestBuff()
-    if running then
-        buffPending=true
-        buffAt=os.clock()+1.5
-    end
+-- CODE (6): karakterde "C.O.D.E Boosts" yoksa ac (olum, reset, yeniden giris)
+local function codeWanted()
+    return screenGui.Parent~=nil and (running or activeFarm~=nil)
 end
-local characterBuffConnection=player.CharacterAdded:Connect(requestBuff)
-local resetStat=player:WaitForChild("leaderstats"):WaitForChild("Reset")
-local resetBuffConnection=resetStat.Changed:Connect(requestBuff)
-screenGui.Destroying:Connect(function()
-    characterBuffConnection:Disconnect()
-    resetBuffConnection:Disconnect()
-end)
 task.spawn(function()
+    local seen,seenAt,nextTry=nil,0,0
     while screenGui.Parent do
-        task.wait(0.2)
-        if not running then
-            buffPending=false
-        elseif buffPending and os.clock()>=buffAt and not healing and not actionBusy then
-            local c,_,hum=getCharParts()
-            local reset=getResetCount()
-            if c and hum then
-                if c==buffCharacter and reset==buffReset then
-                    buffPending=false
-                else
-                    actionBusy=true
-                    local ok,used=pcall(function()
-                        local result=useItemSlot(6,motorActive)
-                        if result then task.wait(0.4) end
-                        returnToSword(motorActive)
-                        return result
-                    end)
-                    actionBusy=false
-                    if ok and used then
-                        buffCharacter,buffReset=c,reset
-                        buffPending=false
-                    else
-                        if not ok then warn("[Buff] "..tostring(used)) end
-                        buffAt=os.clock()+2
+        task.wait(0.5)
+        local c,root,hum=getCharParts()
+        if c~=seen then seen,seenAt,nextTry=c,os.clock(),0 end
+        local pg=player:FindFirstChild("PlayerGui")
+        local dlg=pg and pg:FindFirstChild("Dialogue")
+        local cg=dlg and dlg:FindFirstChild("CanvasGroup")
+        if codeWanted() and c and root and hum and hum.Health>0 and not (cg and cg.Visible)
+            and os.clock()-seenAt>=2 and os.clock()>=nextTry
+            and not healing and not actionBusy and not slotBusy
+            and not c:FindFirstChild("C.O.D.E Boosts") then
+            local pack=player:FindFirstChildOfClass("Backpack")
+            local tool=c:FindFirstChild("C.O.D.E") or (pack and pack:FindFirstChild("C.O.D.E"))
+            local slot=tool and tool:FindFirstChild("Hotbar")
+            if slot then
+                actionBusy,slotBusy=true,true
+                local ok,err=pcall(function()
+                    if useItemSlot(tonumber(slot.Value),codeWanted) then
+                        local untilAt=os.clock()+2
+                        repeat task.wait(0.2) until c:FindFirstChild("C.O.D.E Boosts") or os.clock()>=untilAt
                     end
+                    returnToSword(codeWanted)
+                end)
+                actionBusy,slotBusy=false,false
+                if not ok then warn("[Code] "..tostring(err)) end
+                if c:FindFirstChild("C.O.D.E Boosts") then
+                    Log.add("6'ya bastı, C.O.D.E açıldı","#c4b5fd")
+                else
+                    nextTry=os.clock()+3
                 end
             end
         end
@@ -2972,12 +3164,19 @@ local function runXpCapsulePhase()
             setStatus("XP Capsule L craftlaniyor...")
             craftXpCapsuleL()
             task.wait(0.5)
+            if getXpCapsuleLCount() >= 1 then
+                Log.add("XP Capsule L craftladı", "#22d3ee")
+            end
         end
 
         if getXpCapsuleLCount() >= 1 then
             setStatus(string.format("XP NPC'de Capsule L kullaniliyor (LV: %d/305)", getLevel()))
+            local before = getLevel()
             useXpCapsuleLAtNpc()
             task.wait(0.6)
+            if getLevel() > before then
+                Log.capsule(before, getLevel())
+            end
         else
             setStatus("XP Capsule L craftlanamadi, tekrar deneniyor...")
             task.wait(1.5)
@@ -4449,7 +4648,7 @@ local function runFsFight(farmName, config, sevenAt)
             return
         end
 
-        if not healing then
+        if not healing and not slotBusy then
             if os.clock() >= sevenAt then
                 sevenAt = os.clock() + 30
                 useSeventhOnce()
@@ -4714,7 +4913,7 @@ local function runBoss(farmName)
             end
         end
 
-        if not healing then
+        if not healing and not slotBusy then
             if os.clock() >= sevenAt then
                 sevenAt = os.clock() + 30
                 useSeventhOnce()
