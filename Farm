@@ -213,6 +213,135 @@ local function setStatus(message)
     end
 end
 
+--==================================================
+-- LOG + RESET ISTATISTIGI
+--==================================================
+
+local Log = {lines = {}, history = {}, kills = 0, startedAt = nil, full = false, dirty = true}
+
+do
+    local function stat(name)
+        local stats = player:FindFirstChild("leaderstats")
+        local value = stats and stats:FindFirstChild(name)
+        return value and tonumber(value.Value) or 0
+    end
+
+    function Log.duration(seconds)
+        seconds = math.floor(seconds)
+        if seconds >= 3600 then
+            return string.format("%d sa %d dk", seconds // 3600, (seconds % 3600) // 60)
+        end
+        return string.format("%d dk %d sn", seconds // 60, seconds % 60)
+    end
+
+    function Log.add(text)
+        table.insert(Log.lines, 1, os.date("%H:%M:%S") .. "  " .. text)
+        Log.lines[151] = nil
+        Log.dirty = true
+    end
+
+    function Log.slot(n, note)
+        local character = player.Character
+        local tool = character and character:FindFirstChildOfClass("Tool")
+        Log.add(n .. ((n == 2 or n == 7) and "'ye bastı" or "'e bastı") .. (tool and " (" .. tool.Name .. ")" or "") .. (note or ""))
+    end
+
+    function Log.kill(name, seconds)
+        Log.kills += 1
+        Log.add(name .. " öldü" .. (seconds and string.format(" (%d sn)", math.floor(seconds)) or ""))
+    end
+
+    local lastReset = nil
+    local previous = nil -- son TAM turun suresi
+    local cycle = nil -- yarida kalan tur
+
+    -- istatistik dosyada durur, script yeniden calisinca geri gelir
+    local FILE = "EliteHub_stats_" .. player.Name .. ".json"
+
+    pcall(function()
+        if isfile(FILE) then
+            local data = game:GetService("HttpService"):JSONDecode(readfile(FILE))
+            Log.history = data.history or {}
+            previous = data.previous
+            cycle = data.cycle
+        end
+    end)
+
+    local function snapshot()
+        return {reset = lastReset, elapsed = os.clock() - Log.startedAt, kills = Log.kills, full = Log.full}
+    end
+
+    local function save()
+        local ok, err = pcall(function()
+            if Log.startedAt then
+                cycle = snapshot()
+            end
+            writefile(FILE, game:GetService("HttpService"):JSONEncode({history = Log.history, previous = previous, cycle = cycle}))
+        end)
+        if not ok then
+            warn("[Log kayit] " .. tostring(err))
+        end
+    end
+
+    function Log.cycleStart()
+        lastReset = stat("Reset")
+        if cycle and cycle.reset == lastReset then
+            Log.startedAt = os.clock() - cycle.elapsed
+            Log.kills = cycle.kills
+            Log.full = cycle.full
+        else
+            Log.startedAt = os.clock()
+            Log.kills = 0
+            Log.full = stat("LV") < 305 -- ortadan baslayan tur "yarim" sayilir
+        end
+        Log.add("Auto Reset açıldı (LV " .. stat("LV") .. ")")
+    end
+
+    function Log.cycleStop()
+        if Log.startedAt then
+            save()
+            Log.startedAt = nil
+            Log.add("Auto Reset kapandı")
+        end
+    end
+
+    local function finishCycle(resetNumber)
+        local seconds = os.clock() - Log.startedAt
+        local line = "Reset " .. resetNumber .. ": " .. Log.duration(seconds) .. ", " .. Log.kills .. " boss"
+        if not Log.full then
+            line ..= " (yarım tur)"
+        else
+            if previous then
+                local diff = seconds - previous
+                line ..= ", öncekinden " .. Log.duration(math.abs(diff)) .. (diff < 0 and " hızlı" or " yavaş")
+            end
+            previous = seconds
+        end
+        table.insert(Log.history, 1, line)
+        Log.history[51] = nil
+        Log.add("RESET ATILDI! " .. line)
+        Log.startedAt, Log.kills, Log.full = os.clock(), 0, true
+        lastReset = resetNumber
+        save()
+    end
+
+    task.spawn(function()
+        while true do
+            task.wait(1)
+            if Log.startedAt then
+                local now = stat("Reset")
+                if lastReset and now > lastReset then
+                    finishCycle(now)
+                end
+                lastReset = now
+                if os.clock() % 5 < 1 then
+                    save()
+                end
+            end
+        end
+    end)
+end
+
 local function pauseFarmTimer()
     if activeFarm and farmStartTime then
         totalFarmTime += tick() - farmStartTime
@@ -649,7 +778,7 @@ task.spawn(function()
     end
 end)
 
--- 7: fight'a girdikten 15 sn sonra, sonra 30 sn'de bir
+-- 7: manuel farmda kullanilmaz (sadece Reset Rush)
 local function useSeventhOnce()
     slotBusy = true
 
@@ -1179,7 +1308,7 @@ local content = create("Frame", {
 
 local tabOrder = {
     {name = "farm", text = "⚔️  Auto Farm"},
-    {name = "otherWorld", text = "🌌  Other World"},
+    {name = "log", text = "📜  Log"},
     {name = "settings", text = "📊  İstatistik"},
     {name = "servers", text = "🌐  Sunucular"}
 }
@@ -1323,37 +1452,68 @@ end)
 statusLabel = statusBar(pages.farm)
 
 --==================================================
--- OTHER WORLD SAYFASI
+-- LOG SAYFASI
 --==================================================
 
-local hero = box(pages.otherWorld, {Size = UDim2.new(1, 0, 0, 104)})
-corner(hero, 12)
-stroke(hero, Theme.border, 0.3)
+do
+    local summary = box(pages.log, {Size = UDim2.new(1, 0, 0, 92)})
+    corner(summary, 10)
+    stroke(summary, Theme.border, 0.3)
 
-label(hero, {
-    Text = "🌌  OTHER WORLD",
-    TextSize = 15,
-    Font = Enum.Font.GothamBlack,
-    Position = UDim2.new(0, 14, 0, 12),
-    Size = UDim2.new(1, -28, 0, 20)
-})
+    local summaryText = label(summary, {
+        Text = "",
+        TextSize = 10,
+        TextWrapped = true,
+        TextTruncate = Enum.TextTruncate.None,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
+        Position = UDim2.new(0, 10, 0, 7),
+        Size = UDim2.new(1, -20, 1, -14)
+    })
+    summaryText.ClipsDescendants = true
 
-label(hero, {
-    Text = "Önce Other World'e gir. Farm, aktif Watercooler slotunu takip eder.\nKonum: -2007.04, 113.05, 169.73",
-    TextSize = 10,
-    TextColor3 = Theme.muted,
-    TextWrapped = true,
-    TextYAlignment = Enum.TextYAlignment.Top,
-    Position = UDim2.new(0, 14, 0, 40),
-    Size = UDim2.new(1, -28, 0, 56)
-})
+    local scroll = create("ScrollingFrame", {
+        Size = UDim2.new(1, 0, 1, -98),
+        Position = UDim2.new(0, 0, 0, 98),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 3,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        Parent = pages.log
+    })
 
-bossToggles.Watercooler = toggleCard(pages.otherWorld, "WATERCOOLER", "Uçarak yaklaşır, basılı saldırır", {
-    Size = UDim2.new(1, 0, 0, 52),
-    Position = UDim2.new(0, 0, 0, 114)
-})
+    local lines = label(scroll, {
+        Text = "",
+        TextSize = 10,
+        TextWrapped = true,
+        TextTruncate = Enum.TextTruncate.None,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
+        Size = UDim2.new(1, -8, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y
+    })
 
-otherWorldStatusLabel = statusBar(pages.otherWorld)
+    task.spawn(function()
+        while screenGui.Parent do
+            local head = "Auto Reset kapalı"
+            if Log.startedAt then
+                head = "Bu tur: " .. Log.duration(os.clock() - Log.startedAt) .. ", " .. Log.kills .. " boss"
+            end
+            local rows = {head}
+            for i = 1, math.min(5, #Log.history) do
+                table.insert(rows, Log.history[i])
+            end
+            summaryText.Text = table.concat(rows, "\n")
+
+            if Log.dirty then
+                Log.dirty = false
+                lines.Text = table.concat(Log.lines, "\n")
+            end
+            task.wait(1)
+        end
+    end)
+end
 
 --==================================================
 -- ISTATISTIK SAYFASI
@@ -1416,8 +1576,7 @@ local killOrder = {
     "Bob",
     "Hyperdust",
     "Outertale",
-    "FSEmerald",
-    "Watercooler"
+    "FSEmerald"
 }
 
 for index, farmName in ipairs(killOrder) do
@@ -2619,6 +2778,7 @@ task.spawn(function()
                 end)
                 healing=false
                 if ok and used then
+                    Log.add(n.." ile can doldurdu")
                     if n==4 then nextHeal4At=os.clock()+5
                     else nextHealAt=os.clock()+120 end
                 elseif not ok then
@@ -2881,7 +3041,7 @@ local function findOffHeadSlot()
         local bossesFolder = slot:FindFirstChild("Bosses")
         if bossesFolder then
             for _, desc in ipairs(bossesFolder:GetDescendants()) do
-                if desc:IsA("Model") and desc.Name == "OOF Head" then
+                if desc:IsA("Model") and desc.Name:lower() == "oof head" then
                     return slot
                 end
             end
@@ -2976,6 +3136,7 @@ local function runBossFarmPhase()
         end
         if os.clock() >= nextFightAt and ((newEntry and not boss) or reenter) then
             setStatus(cfg.displayName .. " portalina gidiliyor...")
+            Log.add(cfg.displayName .. " portalına gidiyor")
             if not (cfg.walk and walkTo(cfg.cframe)) then
                 if not running then return end
                 teleportTo(cfg.cframe)
@@ -3040,6 +3201,7 @@ local function runResetBossRushPhase()
     rushSevenAt = 0
     local startReset = getResetCount()
     setStatus("Reset Boss Rush portalina gidiliyor...")
+    Log.add("Reset Rush portalına gidiyor")
 
     waitForLivingChar()
     if not running then
@@ -3054,6 +3216,7 @@ local function runResetBossRushPhase()
     local rushStart = tick()
     local lastBossName, lastBossAt = nil, 0
     local usedInitialSlot5 = false
+    local enteredAt = os.clock()
 
     while running do
         if getResetCount() > startReset or getLevel() < XP_PHASE_TARGET_LV then
@@ -3081,8 +3244,21 @@ local function runResetBossRushPhase()
                 return getResetCount() > startReset or getLevel() < XP_PHASE_TARGET_LV
             end, true)
             lastBossAt=os.clock()
+            rushStart=tick() -- 10 dk siniri sadece boss gorunmeyen sureyi saysin
             task.wait(0.5)
         else
+            -- Rush hic baslamadiysa (lobiye geri atildiysa) portala tekrar git
+            if not lastBossName and hrp.Position.Y < 2000 and os.clock() - enteredAt > 15 then
+                setStatus("Reset Rush baslamadi, portala tekrar gidiliyor...")
+                Log.add("Rush başlamadı, portala tekrar gidiyor")
+                teleportTo(RESET_RUSH_PORTAL)
+                task.wait(0.3)
+                pressKey(Enum.KeyCode.W)
+                task.wait(2.5)
+                enteredAt = os.clock()
+                continue
+            end
+
             -- Either waiting for next boss wave or in X Gaster hand dodge phase
             setStatus("Reset Rush: Sonraki dalga / Special Attack bekleniyor...")
             if tick() - rushStart > 600 then
@@ -3108,7 +3284,8 @@ findBossInActiveBosses = function(name, prefix)
         local folder = slot:FindFirstChild("Bosses")
         if folder then
             for _,m in ipairs(folder:GetDescendants()) do
-                if m:IsA("Model") and (m.Name==name or (prefix and m.Name:sub(1,#name)==name)) then
+                local mn,want=m.Name:lower(),name:lower() -- oyunda "OOF head"
+                if m:IsA("Model") and (mn==want or (prefix and mn:sub(1,#want)==want)) then
                     local h=m:FindFirstChildOfClass("Humanoid")
                     local q=h and h.Health>0 and getBossRoot(m)
                     local d=q and (q.Position-r.Position).Magnitude
@@ -3260,9 +3437,10 @@ stickToBossAndFight=function(boss,prefix,stopCheck,rush)
     local alive=true
     local shieldReadyAt=os.clock()+5.5
     local pending5=true
-    local sevenAt=os.clock()+15
+    local corePos,coreAt=nil,-10 -- Rush: Pocket Core'un birakildigi yer
+    local sevenAt=math.huge -- 7 normal bosslarda yok
     if rush==true then
-        if rushSevenAt==0 then rushSevenAt=sevenAt end
+        if rushSevenAt==0 then rushSevenAt=os.clock()+20 end
         sevenAt=rushSevenAt
     end
     local lastBlink,lastReturn,lastDamage=-10,-10,-10
@@ -3270,6 +3448,9 @@ stickToBossAndFight=function(boss,prefix,stopCheck,rush)
     local lastHp=initialHum and initialHum.Health or 0
     local attackCount=0
     local state="Kalkan bekleniyor"
+    local fightName=(prefix:gsub("^Reset Rush: ","Rush "))
+    local fightStart,lastSlot=os.clock(),nil
+    Log.add(fightName.." fight'ına girdi")
     local function valid()
         return alive and motorActive() and isBossAlive(boss) and (not stopCheck or not stopCheck())
     end
@@ -3343,6 +3524,11 @@ stickToBossAndFight=function(boss,prefix,stopCheck,rush)
                 r.CFrame=CFrame.new(best)*r.CFrame.Rotation
                 r.AssemblyLinearVelocity=Vector3.zero
                 lastBlink=now
+                -- Core menzilinden (60) cikinca yok oluyor: tekrar koy
+                if corePos and (best-corePos).Magnitude>58 then
+                    corePos=nil
+                    pending5=true
+                end
             end
             return
         end
@@ -3372,19 +3558,26 @@ stickToBossAndFight=function(boss,prefix,stopCheck,rush)
                 local ok,err=pcall(function()
                     local special=nil
                     -- normal boss: eski kodun gibi hemen 5, mesafe sarti yok
-                    if pending5 and useSlot5Enabled and (rush~=true or close()) then special=5
+                    if pending5 and useSlot5Enabled and (rush~=true or (close() and os.clock()-coreAt>=6)) then special=5
                     elseif os.clock()>=sevenAt then special=7 end
                     if special then
                         -- Basarisiz secim saldiriyi kilitlemesin.
                         if special==5 then
                             pending5=false
                         else
-                            sevenAt=os.clock()+30
+                            sevenAt=os.clock()+35
                             if rush==true then rushSevenAt=sevenAt end
                         end
                         if selectSlot(special,valid) and valid() and (rush~=true or special==7 or close()) then
                             if rush==true then aim() end
-                            useItemSlot(special,valid)
+                            if special==5 and rush==true then
+                                local _,root=getCharParts()
+                                if root then corePos,coreAt=root.Position,os.clock() end
+                            end
+                            if useItemSlot(special,valid) then
+                                Log.slot(special)
+                                lastSlot=special
+                            end
                             task.wait((special==5 and rush==true) and 0.3 or 0.8)
                         end
                         returnToSword(valid)
@@ -3396,6 +3589,10 @@ stickToBossAndFight=function(boss,prefix,stopCheck,rush)
                             centerClick()
                             attackCount=attackCount+1
                             state="Slot "..n.." tik "..attackCount
+                            if lastSlot~=n then
+                                Log.slot(n,n==1 and ", vuruyor" or nil)
+                                lastSlot=n
+                            end
                             if n==2 then
                                 nextSecondAt=os.clock()+20
                                 task.wait(0.2)
@@ -3428,6 +3625,9 @@ stickToBossAndFight=function(boss,prefix,stopCheck,rush)
         task.wait(0.05)
     end
     alive=false
+    if motorActive() and not isBossAlive(boss) then
+        Log.kill(fightName,os.clock()-fightStart)
+    end
 end
 
 -- MAIN LOOP
@@ -3463,8 +3663,10 @@ return {
         running=on == true
         if running then
             lastKnownReset=getResetCount()
+            Log.cycleStart()
             setStatus("Baslatiliyor...")
         else
+            Log.cycleStop()
             setStatus("Durduruldu")
         end
     end
@@ -3520,6 +3722,7 @@ end -- MODERN GUI sonu
 
 local function registerKill(farmName)
     totalKills += 1
+    Log.kill(farmConfigs[farmName].displayName)
 
     if kills[farmName] ~= nil then
         kills[farmName] += 1
@@ -4345,7 +4548,7 @@ local function runBoss(farmName)
         pressKey(Enum.KeyCode.W)
     end
 
-    sevenAt = os.clock() + 15 -- fight'a girildi
+    -- 7 sadece Reset Rush'ta: sevenAt burada math.huge kalir
 
     if config.fsCombat then
         setStatus("Using special ability")
