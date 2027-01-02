@@ -1275,16 +1275,11 @@ local bossToggles = {}
 
 local farmList = scrollList(pages.farm, {Size = UDim2.new(1, 0, 1, -36)})
 
-local autoLevelToggle = toggleCard(farmList, "⚡ AUTO LEVEL", "Ortak dövüş ve XP döngüsü", {
-    Size = UDim2.new(1, 0, 0, 44)
-})
-
 local resetToggle=toggleCard(farmList,"AUTO RESET","XP, boss ve Reset Rush dongusunu calistirir",{
-    Size=UDim2.new(1,0,0,44),
-    Position=UDim2.new(0,0,0,50)
+    Size=UDim2.new(1,0,0,44)
 })
 
-local autoBar = box(autoLevelToggle.button, {
+local autoBar = box(resetToggle.button, {
     Size = UDim2.new(0, 3, 1, -18),
     Position = UDim2.new(0, 1, 0, 9),
     BackgroundColor3 = Color3.new(1, 1, 1)
@@ -1294,7 +1289,7 @@ accentGradient(autoBar, 90)
 
 local bossGrid = create("Frame", {
     Size = UDim2.new(1, 0, 0, 194),
-    Position = UDim2.new(0, 0, 0, 100),
+    Position = UDim2.new(0, 0, 0, 50),
     BackgroundTransparency = 1,
     Parent = farmList
 })
@@ -1700,16 +1695,11 @@ local function resetBossButtons()
     end
 end
 
-local function setAutoLevelState(on)
-    autoLevelToggle.set(on)
-end
-
 --==================================================
 -- FARMI ACMA/KAPAMA
 --==================================================
 
 local stopIntegratedReset
-local setIntegratedLevel
 
 local function selectFarm(farmName)
     if stopIntegratedReset then stopIntegratedReset() end
@@ -1739,7 +1729,6 @@ end
 
 local function activateFarm(farmName)
     autoLevel = false
-    setAutoLevelState(false)
 
     if activeFarm == farmName then
         watercoolerNeedsReentry = false
@@ -1763,10 +1752,6 @@ for farmName, toggle in pairs(bossToggles) do
     end)
 end
 
-autoLevelToggle.button.MouseButton1Click:Connect(function()
-    if setIntegratedLevel then setIntegratedLevel(not autoLevel) end
-end)
-
 --==================================================
 -- XP NPC ISINLANMA
 --==================================================
@@ -1774,7 +1759,6 @@ end)
 npcTeleportButton.MouseButton1Click:Connect(function()
     if stopIntegratedReset then stopIntegratedReset() end
     autoLevel = false
-    setAutoLevelState(false)
     stopFarm("Teleporting to the XP NPC")
 
     local succeeded, err = pcall(function()
@@ -2261,7 +2245,6 @@ local spawnTpButton = button(page, {
 
         if stopIntegratedReset then stopIntegratedReset() end
         autoLevel = false
-        setAutoLevelState(false)
         stopFarm("Auto Spin başladı")
 
         _G.OtoSpinId = (_G.OtoSpinId or 0) + 1
@@ -2337,6 +2320,7 @@ local PORTALS = {
     Undyne = {
         displayName = "Undyne Ultra",
         bossName = "UndyneULTRA",
+        walk = true,
         cframe = CFrame.new(-2425.594482, 533.914124, -588.212769),
     },
     OffHead = {
@@ -2353,11 +2337,13 @@ local PORTALS = {
     Hyperdust = {
         displayName = "Hyperdust",
         bossName = "HyperDT Sans",
+        walk = true,
         cframe = CFrame.new(-2403.167236, 533.914124, -572.825500),
     },
     Outertale = {
         displayName = "Outertale",
         bossName = "OuterSans",
+        walk = true,
         cframe = CFrame.new(-2383.733398, 533.914124, -578.871338),
     },
 }
@@ -2449,6 +2435,45 @@ local function teleportTo(cf)
         hrp.CFrame = cf
         hrp.AssemblyLinearVelocity = Vector3.zero
     end
+end
+
+-- portala yuruyerek git; false donerse isinlanilir
+local function walkTo(cf)
+    local _, root, hum = getCharParts()
+    if not root then return false end
+
+    local target = cf.Position
+    local function flatDistance(r)
+        return Vector3.new(target.X - r.Position.X, 0, target.Z - r.Position.Z).Magnitude
+    end
+
+    if flatDistance(root) > 200 then return false end
+
+    local startedAt = os.clock()
+    local lastPos, lastCheck = root.Position, os.clock()
+
+    while running do
+        _, root, hum = getCharParts()
+        if not root then return false end
+
+        local distance = flatDistance(root)
+        -- vardi ya da portal karakteri arenaya aldi
+        if distance < 3 or distance > 200 then return true end
+        if os.clock() - startedAt > 25 then return false end
+
+        hum:MoveTo(target)
+
+        if os.clock() - lastCheck >= 1 then
+            if (root.Position - lastPos).Magnitude < 1 then
+                hum.Jump = true
+            end
+            lastPos, lastCheck = root.Position, os.clock()
+        end
+
+        task.wait(0.1)
+    end
+
+    return false
 end
 
 local function pressKey(keyCode)
@@ -2951,7 +2976,10 @@ local function runBossFarmPhase()
         end
         if os.clock() >= nextFightAt and ((newEntry and not boss) or reenter) then
             setStatus(cfg.displayName .. " portalina gidiliyor...")
-            teleportTo(cfg.cframe)
+            if not (cfg.walk and walkTo(cfg.cframe)) then
+                if not running then return end
+                teleportTo(cfg.cframe)
+            end
             task.wait(0.25)
             if not running then return end
             pressKey(Enum.KeyCode.W)
@@ -3448,7 +3476,6 @@ local autoResetArmed=false
 local function stopSharedMotor()
     autoLevel=false
     autoResetArmed=false
-    setAutoLevelState(false)
     resetToggle.set(false)
     resetModule.set(false, false)
 end
@@ -3461,23 +3488,12 @@ screenGui.Destroying:Connect(function()
     stopSharedMotor()
     stopFarm("Hub kapatildi")
 end)
-setIntegratedLevel=function(on)
-    autoLevel=on == true
-    setAutoLevelState(autoLevel)
-    if autoLevel then
-        stopFarm("Auto Level starting")
-        if not resetModule.isRunning() then resetModule.set(true, autoResetArmed) end
-    elseif not autoResetArmed then
-        resetModule.set(false, false)
-    end
-end
 resetToggle.button.MouseButton1Click:Connect(function()
     autoResetArmed=not autoResetArmed
     resetToggle.set(autoResetArmed)
     resetModule.setResetAllowed(autoResetArmed)
     if autoResetArmed then
         autoLevel=false
-        setAutoLevelState(false)
         stopFarm("Auto Reset starting")
         if not resetModule.isRunning() then resetModule.set(true, true) end
     elseif not autoLevel then
@@ -3489,7 +3505,6 @@ task.spawn(function()
         if (autoLevel or autoResetArmed) and not resetModule.isRunning() then
             autoLevel=false
             autoResetArmed=false
-            setAutoLevelState(false)
             resetToggle.set(false)
         end
         task.wait(0.5)
